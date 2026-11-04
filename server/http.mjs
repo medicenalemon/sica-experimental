@@ -26,6 +26,12 @@ export async function createApplication(options={}) {
  async function body(req){if(!String(req.headers['content-type']||'').startsWith('application/json'))throw new ApiError(415,'Se requiere JSON.');let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>20*1024*1024)throw new ApiError(413,'La operación supera 20 MB.');parts.push(chunk)}try{const value=JSON.parse(Buffer.concat(parts).toString('utf8'));if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();return value}catch{throw new ApiError(400,'JSON inválido.')}}
  const handler=async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY')
+  const requestOrigin=req.headers.origin,originAllowed=Boolean(requestOrigin&&origins.has(requestOrigin))
+  if(originAllowed){res.setHeader('Access-Control-Allow-Origin',requestOrigin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Expose-Headers','Content-Disposition')}
+  if(req.method==='OPTIONS'){
+   if(!originAllowed)return json(res,403,{error:'Origen de la operación no autorizado.'})
+   res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, X-SICA-Client, X-SICA-CSRF','Access-Control-Max-Age':'600'});return res.end()
+  }
   try{
    const url=new URL(req.url,'http://localhost'),rawPath=url.pathname
    let path=rawPath,companyId=defaultId
@@ -42,7 +48,7 @@ export async function createApplication(options={}) {
     if(req.method==='GET'&&['/api/session','/api/state'].includes(path))return json(res,200,snapshot(repository,{...await repository.publicState(auth.actor),csrf:auth.csrf}))
     if(req.method==='GET'&&path==='/api/sessions')return json(res,200,await repository.activeSessions(token(req,companyId)))
     if(req.method==='POST'&&path==='/api/logout'){await repository.logout(token(req,companyId));if(!options.bearerSessions)res.setHeader('Set-Cookie',cookie(companyId,'',0));return json(res,200,{ok:true})}
-    if(req.method==='POST'&&['/api/commands','/api/restore'].includes(path)){const payload=await body(req);return json(res,200,snapshot(repository,{...await repository.mutate(token(req,companyId),payload,path==='/api/restore'),csrf:auth.csrf}))}
+    if(req.method==='POST'&&['/api/commands','/api/restore'].includes(path)){const payload=await body(req),result=await repository.mutate(token(req,companyId),payload,path==='/api/restore');if(options.dailyCloudBackup)Promise.resolve().then(()=>options.dailyCloudBackup(repository)).catch(()=>console.error('SICA: falló el respaldo diario privado; se reintentará en la próxima escritura.'));return json(res,200,snapshot(repository,{...result,csrf:auth.csrf}))}
     if(req.method==='GET'&&path==='/api/fiscal/status')return json(res,200,fiscal.client.status())
     if(req.method==='POST'&&path==='/api/tax-certificates/preview'){if(!canAccess(auth.actor,taxCertificatePath))throw new ApiError(403,'Tu perfil no permite comparar certificados.');const input=await body(req);return json(res,200,previewTaxCertificate((await repository.read()).state,input))}
     if(req.method==='POST'&&path==='/api/fiscal/vat-sales-preview'){const input=await body(req);return json(res,200,await fiscal.salesPreview(token(req,companyId),input))}
