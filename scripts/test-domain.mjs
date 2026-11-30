@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { test, after } from 'node:test'
 if(!globalThis.crypto)globalThis.crypto=webcrypto
 const dir=mkdtempSync(join(tmpdir(),'sica-domain-'))
-for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','commands','auth','modules']) {
+for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','commands','auth','modules']) {
  const source=readFileSync(resolve(`src/domain/${name}.ts`),'utf8')
  writeFileSync(join(dir,`${name}.js`),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)
 }
@@ -1682,5 +1682,25 @@ test('receipt print continuity protects conserved originals during restore and t
  const reordered=structuredClone(same),d=reordered.documents.find(d=>d.id===f.receipt.id);d.receiptSnapshot=Object.fromEntries(Object.entries(d.receiptSnapshot).reverse());receiptPrintTools.assertReceiptSnapshotContinuity(f.state,reordered)
  for(const change of [s=>delete s.documents.find(d=>d.id===f.receipt.id).receiptSnapshot,s=>s.documents.find(d=>d.id===f.receipt.id).receiptSnapshot.company.address='Domicilio reemplazado']){const bad=structuredClone(same);change(bad);assert.throws(()=>receiptPrintTools.assertReceiptSnapshotContinuity(f.state,bad),/no puede quitar ni reescribir/)}
  const earlier={...same,documents:same.documents.filter(d=>d.receiptSnapshot===undefined)};receiptPrintTools.assertReceiptSnapshotContinuity(f.state,earlier)
+})
+test('agenda reminders follow the configured calendar days and preserve old tasks',()=>{
+ const {agendaTasks,agendaStatus,hasAgendaReminder}=require(join(dir,'agenda.js'))
+ const state=initialState(),actor={userId:'admin',role:'Administrador General'}
+ state.masters.agenda.push(
+  {id:'old',name:'Tarea histórica',date:'2026-12-01',responsible:'admin'},
+  {id:'new',name:'Tarea con aviso',date:'2026-12-01',responsible:'admin',status:'Pendiente',reminderDays:3},
+  {id:'done',name:'Tarea terminada',date:'2026-12-01',responsible:'admin',status:'Completada'},
+ )
+ const [old,upcoming,done]=agendaTasks(state,actor)
+ assert.equal(hasAgendaReminder(upcoming,'2026-11-27'),false)
+ assert.equal(hasAgendaReminder(upcoming,'2026-11-28'),true)
+ assert.equal(hasAgendaReminder(old,'2026-11-30'),false)
+ assert.equal(hasAgendaReminder(old,'2026-12-01'),true)
+ assert.equal(hasAgendaReminder(old,'2026-12-02'),true)
+ assert.equal(hasAgendaReminder(done,'2026-12-02'),false)
+ assert.equal(agendaStatus(old,'2026-12-01'),'Vence hoy')
+ assert.equal(agendaStatus(old,'2026-12-02'),'Vencida')
+ assert.equal(agendaStatus(done,'2026-12-02'),'Completada')
+ assert.equal(state.masters.agenda[0].status,undefined)
 })
 after(()=>rmSync(dir,{recursive:true,force:true}))
