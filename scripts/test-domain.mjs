@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { test, after } from 'node:test'
 if(!globalThis.crypto)globalThis.crypto=webcrypto
 const dir=mkdtempSync(join(tmpdir(),'sica-domain-'))
-for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','files','account-statements','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','commands','auth','modules']) {
+for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','files','account-statements','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','invoice-template','commands','auth','modules']) {
  const source=readFileSync(resolve(`src/domain/${name}.ts`),'utf8')
  writeFileSync(join(dir,`${name}.js`),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)
 }
@@ -1257,6 +1257,24 @@ test('legal form is explicit, validates saves and restores, and preserves legacy
  for(const legalForm of ['SRL','SAS','SA','Persona humana','Otra forma jurídica','','Sociedad comercial · forma por definir']){await executeCommand(s,actor,{type:'settings.save',settings:{...s.settings,legalForm}});validateState(JSON.parse(JSON.stringify(s)));assert.equal(s.settings.legalForm,legalForm)}
  for(const legalForm of ['inventada',null,42,{},['SRL']]){const before=structuredClone(s);await assert.rejects(()=>executeCommand(s,actor,{type:'settings.save',settings:{...s.settings,legalForm}}),/forma jurídica/);assert.deepEqual(s,before);const bad=structuredClone(s);bad.settings.legalForm=legalForm;assert.throws(()=>validateState(bad),/forma jurídica/)}
  delete s.settings.legalForm;validateState(s);await executeCommand(s,actor,{type:'settings.save',settings:s.settings});assert.equal(Object.hasOwn(s.settings,'legalForm'),false)
+})
+test('invoice design is a validated company preference and survives older settings updates',async()=>{
+ const s=initialState(),actor={userId:'admin',name:'Administrador',role:'Administrador General',permissions:[]}
+ const {defaultInvoiceTemplate,invoiceModels,invoiceColors,invoiceTemplateTheme}=require(join(dir,'invoice-template.js'))
+ const original=structuredClone(s.settings)
+ assert.equal(invoiceTemplateTheme(s.settings.invoiceTemplate).model,defaultInvoiceTemplate.model)
+ assert.equal(Object.keys(invoiceModels).length,3);assert.equal(Object.keys(invoiceColors).length,6)
+ const template={model:'moderno',color:'verde'}
+ await assert.rejects(executeCommand(s,{...actor,role:'Administración'},{type:'settings.invoice-template',template}),/permiso/)
+ for(const invalid of [null,{model:'inventado',color:'verde'},{model:'moderno',color:'#000000'}]){
+  await assert.rejects(executeCommand(s,actor,{type:'settings.invoice-template',template:invalid}),/modelo y un color/)
+  assert.throws(()=>validateState({...s,settings:{...original,invoiceTemplate:invalid}}),/modelo y un color/)
+ }
+ await executeCommand(s,actor,{type:'settings.invoice-template',template:{...template,extra:'descartar'}})
+ assert.deepEqual(s.settings,{...original,invoiceTemplate:template})
+ await executeCommand(s,actor,{type:'settings.save',settings:{...original,name:'Empresa renombrada'}})
+ assert.deepEqual(s.settings.invoiceTemplate,template)
+ validateState(JSON.parse(JSON.stringify(s)))
 })
 test('statement identity conserves declared legal form, requires a fresh review after change and restores old unspecified expedients',async()=>{
  const {s,actor,input}=fsFixture();delete s.settings.legalForm

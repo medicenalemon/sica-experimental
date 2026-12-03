@@ -26,7 +26,7 @@ const importCards = [
  ['ordenes', 'Órdenes de\ncompra', ShoppingBag, '#c59a25'],
  ['compras', 'Compras', Store, '#7dc325'],
  ['pagos', 'Pago a\nproveedores', CreditCard, '#23c439'],
- ['ecommerce', 'E-\ncommerce\n(vínculos de\nSKU)', Link2, '#23c4b1'],
+ ['ecommerce', 'E-commerce\n(vínculos de\nSKU)', Link2, '#23c4b1'],
 ] as const
 
 export function ImportsHub() {
@@ -37,9 +37,9 @@ export function ImportsHub() {
   </header>
   <div className="import-options">
    {importCards.map(([id, label, Icon, color]) => <Link key={id} className="import-option" to={`/importaciones/${id}`}
-    aria-label={`${id === 'ecommerce' ? 'E-commerce (vínculos de SKU)' : label.replaceAll('\n', ' ')} · Importar XLSX`}
+    aria-label={`${label.replaceAll('\n', ' ')} · Importar XLSX`}
     style={{ '--import-color': color } as CSSProperties}>
-    <Icon size={30} aria-hidden="true" />
+    <Icon size={28} aria-hidden="true" />
     <span className="import-option-label" data-multiline={label.includes('\n')}>{label}</span>
     <span className="import-option-action">Importar XLSX</span>
    </Link>)}

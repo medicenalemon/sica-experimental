@@ -1,20 +1,50 @@
 import type { FiscalRecord, FiscalRequest } from './fiscal'
 import { fiscalPrintModel } from './fiscal-print'
 import { downloadBlob } from './files'
+import { invoiceTemplateTheme } from './invoice-template'
+import type { InvoiceTemplate } from './invoice-template'
 
 const amount=(n:number)=>new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100)
 const numeric=(n:number)=>new Intl.NumberFormat('es-AR',{maximumFractionDigits:6}).format(n)
 const printable=(s:unknown)=>Array.from(String(s??'').normalize('NFC'),c=>c<' '&&c!=='\n'?' ':c).join('').replace(/[→–—]/g,'-').replace(/[^\n\u0020-\u00ff]/g,'?')
-export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord) {
+export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord,template?:InvoiceTemplate) {
  const model=fiscalPrintModel(request,record),[{jsPDF},{default:QRCode}]=await Promise.all([import('jspdf'),import('qrcode')])
+ const {model:design,accent,tint}=invoiceTemplateTheme(model.title==='Factura'?template:undefined)
+ const modern=design==='moderno',compact=design==='compacto',ink='#0f172a'
  const production=record.environment==='produccion',simulation=production&&record.simulated===true,banner=production?(simulation?'SIMULACIÓN DE PRODUCCIÓN - SIN VALIDEZ FISCAL':'ORIGINAL - COMPROBANTE ELECTRÓNICO'):'HOMOLOGACIÓN - SIN VALIDEZ FISCAL'
  const doc=new jsPDF({unit:'mm',format:'a4',compress:true}),width=186,margin=12
  const qr=QRCode.create(model.qrUrl,{errorCorrectionLevel:'M'}).modules
  let y=0
- function text(s:unknown,x:number,top:number,w:number,size=9,bold=false){doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);const lines=doc.splitTextToSize(printable(s),w);doc.text(lines,x,top);return lines.length*size*0.39}
- function title(){doc.setFillColor(15,23,42);doc.rect(0,0,210,17,'F');doc.setTextColor(255,255,255);text(banner,margin,10,width,production?10:12,true);doc.setTextColor(15,23,42);if(production){doc.setDrawColor(15,23,42);doc.rect(94,22,22,25);text(request.letter,100,39,14,22,true);text(model.title,margin,32,77,14,true);text(`Cód. ${String(record.type).padStart(3,'0')}`,126,28,72,10,true);text(`Nº ${model.number}`,126,36,72,11,true);text(`Fecha: ${model.emission}`,126,43,72,10);y=57}else{y=25;text(`SICA - ${model.title} ${request.letter}`,margin,y,130,14,true);text(`Cód. ${String(record.type).padStart(3,'0')}`,166,y,32,10,true);y+=8;const h=text(`Nº ${model.number} | Fecha: ${model.emission}`,margin,y,width,10);y+=h+5}}
+ function wrap(s:unknown,w:number,size:number,bold=false):string[]{doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);return doc.splitTextToSize(printable(s),w)}
+ function text(s:unknown,x:number,top:number,w:number,size=9,bold=false){const lines=wrap(s,w,size,bold);doc.text(lines,x,top);return lines.length*size*0.39}
+ function title(){
+  doc.setFillColor(compact?tint:accent)
+  if(compact)doc.rect(margin,4,width,12,'F');else doc.rect(0,0,210,17,'F')
+  doc.setTextColor(compact?accent:'#ffffff')
+  text(banner,compact?margin+3:margin,11,width-6,production?10:12,true)
+  doc.setTextColor(ink)
+  if(production){
+   doc.setDrawColor(accent)
+   if(modern){doc.setFillColor(tint);doc.rect(94,22,22,25,'FD')}else doc.rect(94,22,22,25)
+   text(request.letter,100,39,14,22,true);text(model.title,margin,32,77,14,true)
+   text(`Cód. ${String(record.type).padStart(3,'0')}`,126,28,72,10,true);text(`Nº ${model.number}`,126,36,72,11,true)
+   text(`Fecha: ${model.emission}`,126,43,72,10);y=57
+  }else{
+   y=25;text(`SICA - ${model.title} ${request.letter}`,margin,y,130,14,true)
+   text(`Cód. ${String(record.type).padStart(3,'0')}`,166,y,32,10,true);y+=8
+   y+=text(`Nº ${model.number} | Fecha: ${model.emission}`,margin,y,width,10)+5
+  }
+ }
  function newPage(){doc.addPage();title()}
- function section(label:string,content:string){const h=doc.splitTextToSize(printable(content),width).length*3.6+10;if(h>190)throw new Error('Los datos de cabecera superan el espacio del comprobante.');if(y+h>260)newPage();text(label,margin,y,width,9,true);y+=5;y+=text(content,margin,y,width,9)+4}
+ function section(label:string,content:string){
+  const inset=modern?4:0,w=width-2*inset
+  const h=5+wrap(content,w,9).length*9*0.39+(modern?7:compact?2:4)
+  if(h>190)throw new Error('Los datos de cabecera superan el espacio del comprobante.')
+  if(y+h>260)newPage()
+  if(modern){doc.setFillColor(tint);doc.roundedRect(margin,y-4,width,h-1,2,2,'F')}
+  doc.setTextColor(accent);text(label,margin+inset,y,w,9,true)
+  doc.setTextColor(ink);text(content,margin+inset,y+5,w,9);y+=h
+ }
  title()
  section('EMISOR',`${request.snapshot.issuer.name}\nCUIT: ${request.issuer} | ${request.snapshot.issuer.iva}\nDomicilio: ${request.snapshot.issuer.address||'No informado en la solicitud'}\nIngresos Brutos: ${request.snapshot.issuer.iibbRegistration||'No informado en la solicitud original'}\nINICIO DE ACTIVIDADES: ${request.snapshot.issuer.activityStart||'No informado en la solicitud original'}`)
  section('RECEPTOR',`${request.snapshot.receiver.name}\nCUIT: ${request.detail.DocNro} | ${request.snapshot.receiver.iva}${request.snapshot.receiver.iva==='Consumidor Final'?' | A CONSUMIDOR FINAL':''}\nDomicilio: ${request.snapshot.receiver.address||'No informado en la solicitud'}`)
@@ -22,9 +52,14 @@ export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord) 
  if(request.detail.FchServDesde)section('PRESTACIÓN',`${request.detail.FchServDesde} a ${request.detail.FchServHasta} | Vencimiento del pago: ${request.detail.FchVtoPago}`)
  for(const a of request.associated)section('COMPROBANTE ASOCIADO',`Tipo ${a.Tipo} | Punto ${String(a.PtoVta).padStart(5,'0')} | Nº ${String(a.Nro).padStart(8,'0')} | CUIT ${a.Cuit}`)
  const cols=[{title:'Descripción / unidad',w:70},{title:'Cant.',w:19},{title:request.letter==='B'?'P. bruto':'Precio',w:27},{title:'Desc. %',w:19},{title:'IVA',w:18},{title:'Total ARS',w:33}]
- function tableHeader(){doc.setFillColor(239,242,246);doc.rect(margin,y-4,width,9,'F');let x=margin;cols.forEach(c=>{text(c.title,x+1,y,c.w-2,8,true);x+=c.w});y+=9}
+ function tableHeader(){
+  doc.setFillColor(modern?accent:tint);doc.rect(margin,y-4,width,compact?7:9,'F')
+  doc.setTextColor(modern?'#ffffff':ink)
+  let x=margin;cols.forEach(c=>{text(c.title,x+1,y,c.w-2,8,true);x+=c.w})
+  doc.setTextColor(ink);y+=compact?7:9
+ }
  if(y+20>258)newPage();tableHeader()
- for(const l of model.lines){const cells=[`${l.description} / ${l.unit}`,numeric(l.quantity),amount(l.price),numeric(l.discount),request.letter==='C'?'No discr.':`${l.tax}${['Exento','No gravado'].includes(l.tax)?'':' %'}`,amount(l.total)],heights=cells.map((s,i)=>doc.splitTextToSize(printable(s),cols[i].w-3).length*3.5),height=Math.max(...heights)+5
+ for(const l of model.lines){const cells=[`${l.description} / ${l.unit}`,numeric(l.quantity),amount(l.price),numeric(l.discount),request.letter==='C'?'No discr.':`${l.tax}${['Exento','No gravado'].includes(l.tax)?'':' %'}`,amount(l.total)],heights=cells.map((s,i)=>wrap(s,cols[i].w-3,8).length*3.5),height=Math.max(...heights)+(compact?3.5:5)
   if(height>200)throw new Error('Una descripción es demasiado extensa para el PDF.')
   if(y+height>258){newPage();tableHeader()}
   let x=margin;cells.forEach((s,i)=>{text(s,x+1,y,cols[i].w-3,8);x+=cols[i].w});doc.setDrawColor(225,230,237);doc.line(margin,y+height-5,198,y+height-5);y+=height
@@ -33,7 +68,8 @@ export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord) 
  const needed=totals.length*5+request.iva.length*5+request.tributes.length*9+72+(request.letter==='B'?27:0)
  if(y+needed>265)newPage();y+=4
  for(const [label,value] of totals){text(`${label}: ${amount(Number(value))} ARS`,111,y,87,9);y+=5}
- text(`TOTAL: ${amount(d.ImpTotal)} ARS`,111,y,87,13,true);y+=9
+ if(modern){doc.setFillColor(tint);doc.roundedRect(108,y-5,90,8,2,2,'F')}
+ doc.setTextColor(accent);text(`TOTAL: ${amount(d.ImpTotal)} ARS`,111,y,87,13,true);doc.setTextColor(ink);y+=9
  if(request.letter==='A')for(const v of request.iva){text(`IVA cód. ${v.Id} | Base ${amount(v.BaseImp)} | Impuesto ${amount(v.Importe)} ARS`,margin,y,width,8);y+=5}
  for(const t of request.tributes){if(y+15>258)newPage();y+=text(`${t.Desc}: ${amount(t.Importe)} ARS (base ${amount(t.BaseImp)}; ${numeric(t.Alic)} %)`,margin,y,width,8)+4}
  if(request.letter==='B'){
@@ -53,4 +89,4 @@ export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord) 
  doc.setProperties({title:`${production?(simulation?'SIMULACION-PRODUCCION':'ORIGINAL'):'HOMOLOGACION'} ${model.title} ${request.letter} ${model.number}`,subject:production&&!simulation?'Comprobante electrónico con CAE conservado':'Prueba sin validez fiscal',author:'SICA'})
  return {doc,model}
 }
-export async function exportFiscalPdf(request:FiscalRequest,record:FiscalRecord){const {doc,model}=await buildFiscalPdf(request,record);downloadBlob(`${record.environment==='produccion'?(record.simulated?'SIMULACION-PRODUCCION':'COMPROBANTE'):'HOMOLOGACION'}-${request.letter}-${model.number}.pdf`,doc.output('blob'))}
+export async function exportFiscalPdf(request:FiscalRequest,record:FiscalRecord,template?:InvoiceTemplate){const {doc,model}=await buildFiscalPdf(request,record,template);downloadBlob(`${record.environment==='produccion'?(record.simulated?'SIMULACION-PRODUCCION':'COMPROBANTE'):'HOMOLOGACION'}-${request.letter}-${model.number}.pdf`,doc.output('blob'))}

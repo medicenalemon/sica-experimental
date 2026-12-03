@@ -72,6 +72,28 @@ test('rendered fiscal PDF QR can be scanned and matches the preserved authorizat
  assert.ok(decoded,'El QR del PDF debe poder escanearse');assert.equal(decoded.data,model.qrUrl)
 })
 
+test('invoice models keep A4, fiscal text and the same scannable QR across company colors',async()=>{
+ const {request,record}=printFixture('B')
+ request.environment='produccion';request.snapshot.issuer.iibbRegistration='Inscripción de ensayo';request.snapshot.issuer.activityStart='2020-01-01'
+ request.snapshot.receiver.address='Domicilio de ensayo';request.snapshot.saleTerms='Contado';request.snapshot.nationalIndirect={amount:0,reference:'Declaración de ensayo'}
+ const approved={...record,environment:'produccion',simulated:true},baseline=fiscalPrintModel(request,approved)
+ const {PNG}=require('pngjs'),jsQR=require('jsqr'),images=[]
+ for(const [model,color] of [['clasico','azul'],['moderno','verde'],['compacto','bordo']]){
+  const {doc,model:printed}=await buildFiscalPdf(request,approved,{model,color})
+  assert.deepEqual(printed,baseline)
+  assert.ok(Math.abs(doc.internal.pageSize.getWidth()-210)<0.1)
+  assert.ok(Math.abs(doc.internal.pageSize.getHeight()-297)<0.1)
+  const text=pdfText(doc)
+  for(const value of ['A CONSUMIDOR FINAL','IVA Contenido: 42,00 ARS','Otros Impuestos Nacionales Indirectos: 0,00 ARS','TOTAL: 242,00 ARS','12345678901234','SIN VALIDEZ FISCAL'])assert.ok(text.includes(value),value)
+  const prefix=join(dir,`invoice-${model}`),path=prefix+'.pdf';writeFileSync(path,Buffer.from(doc.output('arraybuffer')))
+  const render=spawnSync('pdftoppm',['-f','1','-singlefile','-r','185','-png',path,prefix],{timeout:30000})
+  assert.ifError(render.error);assert.equal(render.status,0,render.stderr?.toString())
+  const image=readFileSync(prefix+'.png'),png=PNG.sync.read(image),decoded=jsQR(new Uint8ClampedArray(png.data),png.width,png.height)
+  assert.equal(decoded?.data,baseline.qrUrl);images.push(image)
+ }
+ assert.equal(images.some((image,index)=>images.slice(index+1).some(other=>image.equals(other))),false)
+})
+
 test('credit note PDF carries the original associated fiscal invoice',async()=>{
  const {s,request,record}=printFixture('A'),original=s.documents.find(d=>d.id===request.documentId),note=createDocument(s,{...original,kind:'credito',sourceId:original.id},'Administrador General'),ref={issuer:request.issuer,point:1,type:1,number:42,date:original.date,receiver:request.detail.DocNro},noteRequest=numberedRequest(buildFiscalRequest(s,note.id,{},ref),43),{doc,model}=await buildFiscalPdf(noteRequest,{...record,type:3,number:43}),text=pdfText(doc)
  assert.equal(model.title,'Nota de crédito');assert.ok(text.includes('COMPROBANTE ASOCIADO'));assert.ok(text.includes('00000042'));assert.ok(text.includes('00001-00000043'));assert.equal(model.payload.tipoCmp,3)
