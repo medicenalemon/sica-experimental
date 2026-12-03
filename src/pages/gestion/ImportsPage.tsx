@@ -1,11 +1,33 @@
 import { useState } from 'react'
-import { Download, Upload, CheckCircle2 } from 'lucide-react'
+import { Download, Upload, CheckCircle2, Users, Truck, Tags, Layers, Boxes, Warehouse, Image, BadgeDollarSign, ClipboardList, Receipt } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useStore } from '@/state/context'
 import { importSpecs, processImport } from '@/domain/imports'
 import type { ImportPreview } from '@/domain/imports'
 import { exportXlsx, readXlsx } from '@/domain/files'
 import {dateLabel} from '@/domain/constants'
 import { Page, Panel, Field, DataTable, Hint, Metric } from '@/components/gestion/UI'
+
+const importCards = [
+ ['clientes',Users,'#1d4ed8'], ['proveedores',Truck,'#6d28d9'], ['productos',Tags,'#0f766e'],
+ ['variantes',Layers,'#a21caf'], ['stock',Boxes,'#9a3412'], ['depositos',Warehouse,'#334155'],
+ ['imagenes',Image,'#be185d'], ['precios',BadgeDollarSign,'#166534'], ['pedidos',ClipboardList,'#155e75'],
+ ['pagos',Receipt,'#1e3a8a'],
+] as const
+
+export function ImportsHub() {
+ return <Page title="Importaciones" actions={<div className="actions">
+  <Link className="button secondary" to="/importaciones/historial">Historial</Link>
+  <Link className="button" to="/importaciones/gestionar">Gestionar importaciones</Link>
+ </div>}>
+  <div className="import-options">{importCards.map(([id,Icon,color])=>{
+   const spec = importSpecs.find(item=>item.id===id)!
+   return <Link key={id} className="import-option" to={`/importaciones/${id}`} style={{backgroundColor:color}}>
+    <Icon size={34} aria-hidden="true"/><span>{spec.name}</span>
+   </Link>
+  })}</div>
+ </Page>
+}
 
 export default function ImportsPage({type='',history=false}:{type?:string;history?:boolean}) {
  const {data,session,transact,notify}=useStore()

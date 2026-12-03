@@ -2,14 +2,17 @@ import type { State, Role, Party, Product, Kind, Side, Line } from './types'
 import { saveParty, saveProduct, adjustStock, createDocument, saveMaster } from './engine'
 import { uid, cents, today, taxRates, units } from './constants'
 import { requireAdmin } from './permissions'
+import { httpsUrl } from './ecommerce'
 
 export interface ImportSpec { id:string;name:string;required:string[];optional:string[];admin?:boolean }
 export const importSpecs: ImportSpec[]=[
- {id:'clientes',name:'Clientes',required:['Codigo','Razon Social','CUIT','Condicion IVA'],optional:['Domicilio','Provincia','Telefono','Mail','Condicion Pago','Lista Precios','Descuento','Vendedor','Comision','Forma Pago','Transporte']},
- {id:'proveedores',name:'Proveedores',required:['Codigo','Razon Social','CUIT','Condicion IVA'],optional:['Rubro','Domicilio','Provincia','Telefono','Mail','Condicion Pago','Forma Pago','Transporte']},
- {id:'productos',name:'Productos / SKU',required:['SKU','Descripcion','IVA'],optional:['Tipo','Rubro','Subrubro','Codigo de barras','Stock Minimo','Stock Real','Proveedor','Acepta Stock Negativo','Marca','Modelo','Utiliza variantes','Unidad','Precio','Costo','Deposito','Padre']},
+ {id:'clientes',name:'Clientes',required:['Codigo','Razon Social','Condicion IVA'],optional:['CUIT','Domicilio','Provincia','Telefono','Mail','Condicion Pago','Lista Precios','Descuento','Vendedor','Comision','Forma Pago','Transporte']},
+ {id:'proveedores',name:'Proveedores',required:['Codigo','Razon Social','Condicion IVA'],optional:['CUIT','Rubro','Domicilio','Provincia','Telefono','Mail','Condicion Pago','Forma Pago','Transporte']},
+ {id:'productos',name:'Artículos / SKU',required:['SKU','Descripcion','IVA'],optional:['Tipo','Rubro','Subrubro','Codigo de barras','Stock Minimo','Stock Real','Proveedor','Acepta Stock Negativo','Marca','Modelo','Utiliza variantes','Unidad','Precio','Costo','Deposito','Padre']},
  {id:'variantes',name:'Variantes',required:['SKU','Atributo','Valor'],optional:['Nombre']},
- {id:'stock',name:'Stock actualizado',required:['SKU','Deposito','Stock Real'],optional:['Motivo'],admin:true},
+ {id:'stock',name:'Stock',required:['SKU','Deposito','Stock Real'],optional:['Motivo'],admin:true},
+ {id:'depositos',name:'Depósitos',required:['Nombre','Sucursal'],optional:['Domicilio']},
+ {id:'imagenes',name:'Imágenes',required:['SKU','URL'],optional:[]},
  {id:'saldos-clientes',name:'Saldos clientes',required:['Codigo','Saldo','Fecha','Sucursal','Referencia'],optional:['Observaciones']},
  {id:'saldos-proveedores',name:'Saldos proveedores',required:['Codigo','Saldo','Fecha','Sucursal','Referencia'],optional:['Observaciones']},
  {id:'precios',name:'Precios',required:['SKU','Lista Precios','Precio'],optional:[],admin:true},
@@ -18,14 +21,14 @@ export const importSpecs: ImportSpec[]=[
  {id:'pedidos',name:'Pedidos de venta',required:['Referencia','Codigo','SKU','Cantidad','Precio','Fecha','Sucursal'],optional:['Observaciones','Lista Precios','Descuento']},
  {id:'ordenes',name:'Órdenes de compra',required:['Referencia','Codigo','SKU','Cantidad','Precio','Fecha','Sucursal'],optional:['Observaciones']},
  {id:'compras',name:'Compras',required:['Referencia','Codigo','SKU','Cantidad','Precio','Fecha','Sucursal','Clase'],optional:['IVA','Centro Costos','Observaciones']},
- {id:'pagos',name:'Pagos',required:['Referencia','Codigo','Importe','Fecha','Sucursal','Cuenta','Forma Pago'],optional:['Aplicacion','Observaciones']},
+ {id:'pagos',name:'Pago a proveedores',required:['Referencia','Codigo','Importe','Fecha','Sucursal','Cuenta','Forma Pago'],optional:['Aplicacion','Observaciones']},
  {id:'ecommerce',name:'E-commerce (vínculos de SKU)',required:['SKU','Plataforma','ID Externo'],optional:['Nombre']},
 ]
 export interface ImportError { row:number;field:string;message:string }
 export interface ImportPreview { errors:ImportError[];validRows:number[];total:number }
 function num(value:string,field:string,optional=false) {if(!value&&optional)return 0;const number=Number(value.replace(',','.'));if(!Number.isFinite(number)||value==='')throw new Error(`${field}: ingresá un número válido sin separador de miles.`);return number}
 function findMaster(s:State,key:string,value:string) {const m=s.masters[key]?.find(m=>m.id===value||m.name===value||m.code===value);if(!m)throw new Error(`${value}: no existe en ${key}.`);return m.id}
-function party(s:State,code:string,side:Side){const p=s.parties.find(p=>p.code===code&&p.side===side);if(!p)throw new Error(`Código ${code}: la contraparte no existe.`);return p}
+function party(s:State,code:string,side:Side){const p=s.parties.find(p=>p.code===code&&p.side===side&&!p.archived);if(!p)throw new Error(`Código ${code}: la contraparte no existe.`);return p}
 function product(s:State,sku:string){const p=s.products.find(p=>p.sku===sku);if(!p)throw new Error(`SKU ${sku}: no existe.`);return p}
 function checkRequired(spec:ImportSpec,row:Record<string,string>){for(const h of spec.required)if(!row[h]?.trim())throw new Error(`${h}: columna obligatoria vacía.`)}
 function boolean(value:string){if(!value)return false;if(['si','sí','true','1'].includes(value.toLowerCase()))return true;if(['no','false','0'].includes(value.toLowerCase()))return false;throw new Error('Usá Sí o No para campos lógicos.')}
@@ -50,7 +53,7 @@ function applyRows(s:State,spec:ImportSpec,rows:Record<string,string>[],role:Rol
  if(spec.id==='clientes'||spec.id==='proveedores') {
   const side=spec.id==='clientes'?'cliente':'proveedor'
   if(s.parties.some(p=>p.side===side&&p.code===r.Codigo))throw new Error('El código ya existe. La importación de altas no modifica datos existentes.')
-  const p:Party={id:uid(),side,code:r.Codigo,name:r['Razon Social'],cuit:r.CUIT,iva:r['Condicion IVA'],address:r.Domicilio||'',province:r.Provincia||s.settings.province,phone:r.Telefono||'',email:r.Mail||'',paymentTerms:r['Condicion Pago']||'Cuenta corriente 30 días',priceList:r['Lista Precios']?findMaster(s,'priceLists',r['Lista Precios']):'general',discount:num(r.Descuento||'0','Descuento'),seller:r.Vendedor?party(s,r.Vendedor,'proveedor').id:'',commission:num(r.Comision||'0','Comision'),paymentMethod:r['Forma Pago']||'',transport:r.Transporte||'',category:r.Rubro||''};saveParty(s,p)
+  const p:Party={id:uid(),side,code:r.Codigo,name:r['Razon Social'],cuit:r.CUIT||'',iva:r['Condicion IVA'],address:r.Domicilio||'',province:r.Provincia||s.settings.province,phone:r.Telefono||'',email:r.Mail||'',paymentTerms:r['Condicion Pago']||'Cuenta corriente 30 días',priceList:r['Lista Precios']?findMaster(s,'priceLists',r['Lista Precios']):'general',discount:num(r.Descuento||'0','Descuento'),seller:r.Vendedor?party(s,r.Vendedor,'proveedor').id:'',commission:num(r.Comision||'0','Comision'),paymentMethod:r['Forma Pago']||'',transport:r.Transporte||'',category:r.Rubro||''};saveParty(s,p)
  } else if(spec.id==='productos') {
   if(s.products.some(p=>p.sku===r.SKU))throw new Error('El SKU ya existe. Usá Stock o Precios para actualizarlo.')
   if(!taxRates.includes(r.IVA))throw new Error('IVA: alícuota no reconocida.')
@@ -59,6 +62,14 @@ function applyRows(s:State,spec:ImportSpec,rows:Record<string,string>[],role:Rol
   if(r['Stock Real']) {requireAdmin(role);const q=num(r['Stock Real'],'Stock Real');if(q!==0)adjustStock(s,role,p.id,r.Deposito?findMaster(s,'deposits',r.Deposito):'principal',q,'Stock inicial por importación',today())}
  } else if(spec.id==='stock') {
   const p=product(s,r.SKU),depositId=findMaster(s,'deposits',r.Deposito),current=s.stockMoves.filter(m=>m.productId===p.id&&m.depositId===depositId).reduce((n,m)=>n+m.quantity,0),target=num(r['Stock Real'],'Stock Real');if(target!==current)adjustStock(s,role,p.id,depositId,target-current,r.Motivo||'Actualización masiva de stock',today())
+ } else if(spec.id==='depositos') {
+  const branchId=findMaster(s,'branches',r.Sucursal)
+  if(s.masters.deposits.some(d=>d.branchId===branchId&&String(d.name).toLowerCase()===r.Nombre.toLowerCase()))throw new Error('Ya existe un depósito con ese nombre en la sucursal.')
+  saveMaster(s,'deposits',{id:uid(),name:r.Nombre,branchId,address:r.Domicilio||''},role)
+ } else if(spec.id==='imagenes') {
+  const item=product(s,r.SKU),imageUrl=httpsUrl(r.URL)
+  if(!imageUrl)throw new Error('URL: ingresá una dirección HTTPS válida.')
+  saveProduct(s,{...item,imageUrl})
  } else if(spec.id==='variantes') saveMaster(s,'variants',{id:uid(),name:r.Nombre||`${r.SKU} ${r.Atributo} ${r.Valor}`,productId:product(s,r.SKU).id,attribute:r.Atributo,value:r.Valor},role)
  else if(spec.id==='ecommerce')saveMaster(s,'ecommerce',{id:uid(),name:r.Nombre||`${r.SKU} ${r.Plataforma}`,productId:product(s,r.SKU).id,platform:r.Plataforma,externalId:r['ID Externo']},role)
  else if(spec.id==='combos')saveMaster(s,'combos',{id:uid(),name:r.Nombre,components:r.Componentes,price:num(r.Precio,'Precio')},role)

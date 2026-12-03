@@ -6,7 +6,7 @@ export interface CompanyChoice {id:string;label:string}
 export interface ActiveSession {id:string;userId:string;name:string;username:string;role:string;terminal:string;created:string|null;lastSeen:string|null;expires:string;current:boolean}
 export interface StoreValue {
   companies:CompanyChoice[]; companyId:string; selectCompany:(id:string)=>boolean;
-  data: State; session: Session | null; branch: string; setBranch: (id: string)=>void;
+  data: State; currentData:()=>State; session: Session | null; branch: string; setBranch: (id: string)=>void;
   error: string; notice: string; notify: (message: string)=>void;
   transact: (path: string, action: string, detail: string, command: Command)=>Promise<boolean>;
   login: (username: string, password: string, remember: boolean,terminalName?:string)=>Promise<boolean>;

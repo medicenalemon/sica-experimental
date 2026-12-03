@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { test, after } from 'node:test'
 if(!globalThis.crypto)globalThis.crypto=webcrypto
 const dir=mkdtempSync(join(tmpdir(),'sica-domain-'))
-for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','commands','auth','modules']) {
+for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','files','account-statements','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','commands','auth','modules']) {
  const source=readFileSync(resolve(`src/domain/${name}.ts`),'utf8')
  writeFileSync(join(dir,`${name}.js`),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)
 }
@@ -1435,7 +1435,7 @@ test('IVA ledger annual work compares the selected original movements with decla
 test('IVA ledger monthly work keeps note signs and uses real original journal amounts with ended-period controls',()=>{
  const f=ledgerFixture(),january=f.state.vatPurchases.find(r=>r.preview.input.period==='2025-01'),i={...f.input,kind:'Mensual',sourceId:january.id,asOf:'2025-01-31',manual:[f.adjustments[0]]},p=ledgerVat.previewVatLedger(f.state,i);assert.equal(p.totals.original,4200);assert.equal(p.totals.fiscalTarget,2050);assert.equal(p.totals.adjustments,-2150);assert.equal(p.totals.difference,0)
  const june=f.state.vatPurchases.find(r=>r.preview.input.period==='2025-06'),q=ledgerVat.previewVatLedger(f.state,{...i,sourceId:june.id,asOf:'2025-06-30',manual:[]});assert.equal(q.totals.original,3990);assert.equal(q.totals.fiscalTarget,2175);assert.equal(q.documents.find(d=>d.id===f.credit.id).net,-210)
- const direct=vatFixture(),record=vatPurchaseModel.preserveVatPurchases(direct.state,vatReviewed(direct),direct.actor);assert.throws(()=>ledgerVat.previewVatLedger(direct.state,{...f.input,kind:'Mensual',sourceId:record.id,asOf:'2026-10-31'}),/terminado/)
+ const direct=vatFixture(),record=vatPurchaseModel.preserveVatPurchases(direct.state,vatReviewed(direct),direct.actor);assert.throws(()=>ledgerVat.previewVatLedger(direct.state,{...f.input,kind:'Mensual',sourceId:record.id,asOf:`${record.preview.input.period}-01`}),/terminado/)
 })
 test('IVA ledger uses total annual replacement and declared computation changes without adding the version delta twice',()=>{
  const f=ledgerFixture(),input=structuredClone(f.annual.preview.input);input.reference='ANUAL-DECLARADO-02';input.previousId=f.annual.id;input.months[0].applied=900;input.months[0].reason='Cómputo efectivo declarado distinto de la preparación.';input.taxable=750000;input.exempt=250000;const a=annualVat.preserveVatAnnual(f.state,{...input,review:annualVat.vatAnnualReview(annualVat.previewVatAnnual(f.state,input))},f.actor),p=ledgerVat.previewVatLedger(f.state,{...f.input,sourceId:a.id});assert.equal(p.totals.declaredDifference,-150);assert.equal(p.totals.annualAdjustment,513);assert.equal(p.totals.fiscalTarget,6268);assert.notEqual(p.totals.annualAdjustment,a.preview.totals.changeFromPrevious)
@@ -1702,5 +1702,68 @@ test('agenda reminders follow the configured calendar days and preserve old task
  assert.equal(agendaStatus(old,'2026-12-02'),'Vencida')
  assert.equal(agendaStatus(done,'2026-12-02'),'Completada')
  assert.equal(state.masters.agenda[0].status,undefined)
+})
+
+test('agenda saves deadlines, title, color and priority while accepting older records',()=>{
+ const {agendaTasks,agendaStatus,saveAgendaTask}=require(join(dir,'agenda.js'))
+ const state=initialState(),actor={userId:'admin',name:'Administrador',role:'Administrador General',permissions:[]}
+ const task={name:'Inventario',title:'Cierre de stock',description:'Contar unidades',date:'2026-12-03',time:'09:15',priority:'Alta',color:'#c2410c',responsible:'admin',reminderDays:1}
+ saveAgendaTask(state,actor,task)
+ const [stored]=agendaTasks(state,actor)
+ for(const key of ['name','title','time','priority','color'])assert.equal(stored[key],task[key])
+ assert.equal(agendaStatus(stored,task.date,'09:14'),'Vence hoy')
+ assert.equal(agendaStatus(stored,task.date,'09:16'),'Vencida')
+ assert.throws(()=>saveAgendaTask(state,actor,{...task,time:'24:00'}),/hora límite/)
+ assert.throws(()=>saveAgendaTask(state,actor,{...task,priority:'Urgente'}),/prioridad/)
+ assert.throws(()=>saveAgendaTask(state,actor,{...task,color:'orange'}),/color/)
+ assert.equal(agendaTasks(state,actor).length,1)
+})
+
+test('free-text CUIT is accepted on counterparties and archive preserves their historical movements',()=>{
+ const state=fixture(),party=state.parties.find(item=>item.side==='cliente')
+ const invoice=post(state,'factura',{letter:'X'})
+ assert.throws(()=>engine.archiveParty(state,party.id,'cliente'),/saldo total cero/)
+ engine.saveParty(state,{...party,cuit:'CUIT a confirmar'})
+ assert.throws(()=>post(state,'factura',{letter:'A'}),/CUIT válido/)
+ post(state,'credito',{letter:'X',sourceId:invoice.id,lines:invoice.lines})
+ assert.equal(engine.partyBalance(state,party.id),0)
+ assert.equal(engine.archiveParty(state,party.id,'cliente'),party.name)
+ assert.equal(state.documents.filter(doc=>doc.partyId===party.id).length,2)
+ assert.throws(()=>post(state,'factura',{letter:'X'}),/contraparte/)
+ const supplier=state.parties.find(item=>item.side==='proveedor')
+ engine.saveParty(state,{...supplier,cuit:''})
+ assert.equal(state.parties.find(item=>item.id===supplier.id).cuit,'')
+ validateState(state)
+})
+
+test('account statements preserve the balance, document ordering, and receipt applications',()=>{
+ const {accountStatement}=require(join(dir,'account-statements.js'))
+ const state=fixture(),invoice=post(state,'factura',{letter:'X'})
+ const receipt=post(state,'cobro',{letter:'X',lines:[],payments:[{method:'Efectivo',amount:100,treasuryId:'caja-principal',reference:''}],allocations:[{documentId:invoice.id,amount:100}]})
+ const report=accountStatement(state,'cliente',invoice.partyId,invoice.branchId)
+ assert.deepEqual(report.entries.map(entry=>entry.document.id),[invoice.id,receipt.id])
+ assert.equal(report.entries[0].charge,invoice.total)
+ assert.equal(report.entries[1].payment,100)
+ assert.match(report.entries[1].applications,new RegExp(invoice.number))
+ assert.equal(report.balance,engine.partyBalance(state,invoice.partyId,invoice.branchId))
+})
+
+test('imports accept optional CUIT and validate deposits and HTTPS images by SKU',()=>{
+ const state=fixture(),run=(id,rows)=>processImport(state,importSpecs.find(spec=>spec.id===id),rows,'Administrador General',true)
+ assert.deepEqual(run('clientes',[{__row:'2',Codigo:'CLI-IMPORT', 'Razon Social':'Cliente importado','Condicion IVA':'Responsable Inscripto'}]).errors,[])
+ assert.equal(state.parties.find(item=>item.code==='CLI-IMPORT').cuit,'')
+ assert.deepEqual(run('depositos',[{__row:'2',Nombre:'Depósito de inspección',Sucursal:'central'}]).errors,[])
+ assert.equal(state.masters.deposits.find(item=>item.name==='Depósito de inspección').branchId,'central')
+ const images=run('imagenes',[{__row:'2',SKU:'REM-M-NEG',URL:'https://example.com/rem.jpg'},{__row:'3',SKU:'REM-M-NEG',URL:'http://example.com/rem.jpg'}])
+ assert.deepEqual(images.validRows,[2])
+ assert.equal(state.products.find(item=>item.sku==='REM-M-NEG').imageUrl,'https://example.com/rem.jpg')
+})
+
+test('ecommerce links block repeat listings on the same platform, including earlier platform spellings',()=>{
+ const state=fixture(),item={id:'link-1',name:'Vínculo de prueba',productId:state.products[0].id,platform:'Tienda Nube',externalId:'SKU-123'}
+ engine.saveMaster(state,'ecommerce',item,'Administrador General')
+ assert.throws(()=>engine.saveMaster(state,'ecommerce',{...item,id:'link-2',platform:'Tiendanube',externalId:'sku-123'},'Administrador General'),/ya está vinculada/)
+ engine.saveMaster(state,'ecommerce',{...item,id:'link-3',platform:'Mercado Libre'},'Administrador General')
+ assert.equal(state.masters.ecommerce.length,2)
 })
 after(()=>rmSync(dir,{recursive:true,force:true}))

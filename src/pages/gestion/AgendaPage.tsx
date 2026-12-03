@@ -6,7 +6,7 @@ import { Field, Modal, Page, Panel } from '@/components/gestion/UI'
 import { agendaColors, agendaPath, agendaPriorities, agendaReminderOptions, agendaStatus, agendaTasks, hasAgendaReminder } from '@/domain/agenda'
 import type { AgendaTask, AgendaTaskInput } from '@/domain/agenda'
 import { dateLabel } from '@/domain/constants'
-import { useAgendaDay } from '@/hooks/useAgenda'
+import { useAgendaClock } from '@/hooks/useAgenda'
 import { useStore } from '@/state/context'
 
 export default function AgendaPage() {
@@ -17,7 +17,7 @@ export default function AgendaPage() {
   const [priority, setPriority] = useState('')
   const [from, setFrom] = useState('')
   const [through, setThrough] = useState('')
-  const day = useAgendaDay()
+  const { day, time } = useAgendaClock()
   const userId = session?.userId ?? ''
   const admin = session?.role === 'Administrador General'
   const requestedScope = params.get('responsable')
@@ -51,7 +51,7 @@ export default function AgendaPage() {
 
   function open(task?: AgendaTask) {
     setEditor(task ? { defaults: task, edit: { id: task.id, version: task.version } } : {
-      defaults: { name: '', title: '', description: '', date: day, time: '23:59', priority: 'Media', color: agendaColors[0].value, responsible: userId, reminderDays: 0 },
+      defaults: { name: '', title: '', description: '', date: day, time: '23:59', priority: 'Media', color: agendaColors[data.masters.agenda.length % agendaColors.length].value, responsible: userId, reminderDays: 0 },
     })
   }
 
@@ -103,7 +103,6 @@ export default function AgendaPage() {
         <Field label="Vence hasta"><input type="date" value={through} onChange={event => setThrough(event.target.value)} /></Field>
       </div>
       {visible.length ? <ul className="agenda-list">{visible.map(task => {
-        const time = new Intl.DateTimeFormat('en-GB', { timeZone:'America/Argentina/Tucuman', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).format(new Date())
         const status = agendaStatus(task, day, time)
         const reminder = agendaReminderOptions.find(option => option.days === task.reminderDays)
         const owner = users.find(user => user.id === task.responsible)
@@ -116,7 +115,7 @@ export default function AgendaPage() {
               <span><CalendarDays size={15} aria-hidden="true" /> {task.date ? <>Vence el <time dateTime={`${task.date}T${task.time}`}>{dateLabel(task.date)} a las {task.time}</time></> : 'Sin vencimiento'}</span>
               <span>Prioridad {task.priority.toLocaleLowerCase('es-AR')}</span>
               {!task.completed && reminder && <span><Bell size={15} aria-hidden="true" /> {reminder.label}</span>}
-              {admin && scope !== 'mias' && <span>{owner ? `${owner.name}${owner.active ? '' : ' (inactivo)'}` : 'Sin responsable'}</span>}
+              <span>{owner ? `${owner.name}${owner.active ? '' : ' (inactivo)'}` : 'Sin responsable'}</span>
             </div>
           </div>
           <div className="actions">
@@ -140,10 +139,10 @@ export default function AgendaPage() {
           <Field label="Recordatorio"><select name="reminderDays" defaultValue={editor.defaults.reminderDays}>
             {agendaReminderOptions.map(option => <option key={option.days} value={option.days}>{option.label}</option>)}
           </select></Field>
-          {admin && <div className="agenda-field-full"><Field label="Responsable"><select name="responsible" required defaultValue={editor.defaults.responsible}>
+          {admin ? <div className="agenda-field-full"><Field label="Responsable"><select name="responsible" required defaultValue={editor.defaults.responsible}>
             <option value="">Seleccioná un usuario</option>
             {users.filter(user => user.active || user.id === editor.defaults.responsible).map(user => <option key={user.id} value={user.id}>{user.name}{!user.active && ' (inactivo)'}</option>)}
-          </select></Field></div>}
+          </select></Field></div> : <Field label="Responsable"><input value={session?.name ?? ''} readOnly /></Field>}
           <div className="agenda-field-full"><Field label="Descripción (opcional)"><textarea name="description" rows={3} maxLength={1000} defaultValue={editor.defaults.description} /></Field></div>
         </div>
         <div className="form-footer">

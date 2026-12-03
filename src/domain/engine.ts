@@ -15,6 +15,7 @@ import { registrationDate } from './fiscal-registration'
 import {validateTaxRule} from './tax-rules'
 import {validatePerceptionEvidence,withholdingEvidenceIssue,documentTaxIdentity,cardTaxIdentity} from './tax-evidence'
 import {assertStockOutflow} from './stock-transfers'
+import {httpsUrl,validateEcommerceLink} from './ecommerce'
 
 export function validCuit(value: string): boolean {
   const n = value.replace(/[-\s]/g, '')
@@ -91,16 +92,28 @@ export function addManualEntry(state: State, role: Role, date: string, concept: 
 }
 export function saveParty(state: State, party: Party) {
   if (!party.name.trim() || !ivaConditions.includes(party.iva)) throw new Error('Razón social y condición frente al IVA son obligatorias.')
-  if (party.cuit && !validCuit(party.cuit)) throw new Error('El CUIT no tiene un dígito verificador válido.')
-  if (party.iva !== 'Consumidor Final' && !party.cuit) throw new Error('El CUIT es obligatorio para esta condición fiscal.')
-  if (state.parties.some(p => p.id !== party.id && p.side === party.side && (p.code === party.code || (p.cuit && p.cuit.replace(/\D/g,'') === party.cuit.replace(/\D/g,''))))) throw new Error('Ya existe un registro con ese código o CUIT.')
+  if (typeof party.cuit !== 'string') throw new Error('El CUIT debe ingresarse como texto.')
+  if (state.parties.some(p => p.id !== party.id && p.side === party.side && p.code === party.code)) throw new Error('Ya existe un registro con ese código.')
   if ([party.discount, party.commission].some(n => !Number.isFinite(n) || n < 0 || n > 100)) throw new Error('Los porcentajes deben estar entre 0 y 100.')
   const i = state.parties.findIndex(p => p.id === party.id)
-  if (i >= 0) state.parties[i] = party; else state.parties.push(party)
+  if (state.parties[i]?.archived) throw new Error('La contraparte está dada de baja.')
+  const saved = {...party}
+  delete saved.archived
+  if (i >= 0) state.parties[i] = saved; else state.parties.push(saved)
 }
+
+export function archiveParty(state: State, id: string, side: Party['side']) {
+  const party = state.parties.find(p => p.id === id && p.side === side)
+  if (!party || party.archived) throw new Error('La contraparte no está disponible.')
+  if (partyBalance(state, id) !== 0) throw new Error('La contraparte debe tener saldo total cero.')
+  party.archived = true
+  return party.name
+}
+
 export function saveProduct(state: State, p: Product) {
   if(!['Producto','Servicio','Bien de uso'].includes(p.kind))throw new Error('Elegí Producto, Servicio o Bien de uso.');
   if (!p.sku.trim() || !p.name.trim()) throw new Error('SKU y descripción son obligatorios.')
+  if(p.imageUrl&&(typeof p.imageUrl!=='string'||!httpsUrl(p.imageUrl)))throw new Error('Ingresá una URL HTTPS válida para la imagen.')
   if (state.products.some(x => x.id !== p.id && x.sku.toLowerCase() === p.sku.toLowerCase())) throw new Error('El SKU ya existe.')
   if (state.settings.skuMode === 'Numérico' && !/^\d+$/.test(p.sku)) throw new Error('El SKU debe ser numérico.')
   if (state.settings.skuMode === 'Alfabético' && !/^[a-zA-Z]+$/.test(p.sku)) throw new Error('El SKU debe ser alfabético.')
@@ -124,6 +137,7 @@ export function saveMaster(state: State, key: string, item: Master, role: Role) 
   if(key==='taxRules')validateTaxRule(item)
   if (!String(item.name || item.code || '').trim()) throw new Error('Ingresá un nombre o código.')
   const list = state.masters[key] ?? []
+  if(key==='ecommerce')validateEcommerceLink(item,list,state.products)
   for (const field of ['quantity','price','rate','hours','capacity','cost','actualCost','settlementDays','commission']) {
     if (item[field] !== undefined && (!Number.isFinite(Number(item[field])) || Number(item[field]) < 0)) throw new Error(`${field}: el valor no puede ser negativo.`)
   }
@@ -180,7 +194,7 @@ export function createDocument(state: State, input: Omit<Document,'id'|'number'|
   if (!['Administrador General','Administración'].includes(role) && !(role === 'Depósito' && ['pedido','remito'].includes(input.kind)) && !(role === 'Producción' && input.kind === 'orden-compra') && role !== 'Personalizado') throw new Error('Tu perfil no permite registrar esta operación.')
   assertDate(state, input.date)
   if(input.kind==='remito'&&input.lines.some(l=>state.products.find(p=>p.id===l.productId)?.kind==='Producto'))assertStockCostDate(state,input.date)
-  const party = state.parties.find(p => p.id === input.partyId && p.side === input.side)
+  const party = state.parties.find(p => p.id === input.partyId && p.side === input.side && !p.archived)
   const branch = state.masters.branches.find(b => b.id === input.branchId && b.active)
   if (!party || !branch) throw new Error('Seleccioná una contraparte y una sucursal activa.')
   if (invoice && input.letter !== 'X') {

@@ -3,6 +3,9 @@ import type { Role, Session } from './types'
 export function canAccess(session: Session | null, path: string): boolean {
   if (!session) return false
   if (path === '/administracion/agenda' || path === '/administracion/ruleta-tareas') return true
+  if (path === '/integraciones') return canAccess(session, '/productos/ecommerce') || session.permissions.includes(path)
+  if (path === '/produccion/cuentas-corrientes-masivas') return canAccess(session, '/reportes/cuentas-corrientes-masivas')
+  if (path === '/repositorio-inteligente') return canAccess(session, '/importaciones') || canAccess(session, '/clientes') || canAccess(session, '/proveedores')
   if (path === '/' || ['/acerca-de','/herramientas'].some(p => path.startsWith(p))) return true
   if (session.role === 'Administrador General') return true
   if (path === '/stock/ajustes' || path.startsWith('/administracion') || path === '/configuracion' || path === '/onboarding') return false
