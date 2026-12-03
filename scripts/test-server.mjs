@@ -1459,3 +1459,32 @@ test('receipt print HTTP captures authoritative context, isolates it by receipt 
   const reopened=await Repository.open({filename});try{assert.deepEqual(reopened.read().state,current.state);assert.deepEqual(receipts.map(d=>model.receiptPrintModel(reopened.read().state,d.id)),models);reopened.verifyAudit()}finally{await reopened.close()}
  }finally{await new Promise(resolve=>instance.server.close(resolve));await instance.close()}
 })
+
+test('agenda isolates tasks by assignee and preserves changes across updates and retries',async()=>{
+ const user={id:'agenda-user',name:'Usuario de agenda',username:'agendauser',role:'Personalizado',active:true,permissions:''}
+ const userPassword='Agenda-Only-Test-2026'
+ assert.equal((await command(admin,{type:'users.save',item:user,password:userPassword})).status,200)
+ const assignee=await login(user.username,userPassword)
+ const task={name:'Preparar informe',description:'Verificar los saldos',date:operationDate,responsible:user.id,reminderDays:3}
+ const create={type:'agenda.save',task},revision=app.repository.read().revision,requestId=crypto.randomUUID()
+ const saved=await command(admin,create,revision,requestId)
+ assert.equal(saved.status,200)
+ const {id,version}=saved.json.state.masters.agenda.find(item=>item.name===task.name)
+ assert.equal((await command(admin,create,revision,requestId)).json.duplicate,true)
+ assert.equal((await command(admin,{type:'agenda.save',task:{...task,name:'Pendiente personal del administrador',responsible:'admin'}})).status,200)
+ assert.equal((await request('state',{auth:assignee})).json.state.masters.agenda.length,1)
+ assert.equal((await command(assignee,create)).status,200)
+ assert.equal((await command(assignee,{type:'agenda.save',task:{...task,responsible:'admin'}})).status,400)
+ assert.equal((await command(assignee,{type:'agenda.save',task:{...task,date:'2026-02-30'}})).status,400)
+ const hidden=app.repository.read().state.masters.agenda.find(item=>item.responsible==='admin')
+ assert.equal((await command(assignee,{type:'agenda.status',id:hidden.id,version:hidden.version,completed:true})).status,400)
+ assert.equal((await command(assignee,{type:'master.save',key:'agenda',item:{...hidden,responsible:user.id}})).status,400)
+ const complete={type:'agenda.status',id,version,completed:true}
+ const completed=await command(assignee,complete)
+ assert.equal(completed.status,200)
+ assert.equal(completed.json.state.masters.agenda.find(item=>item.id===id).status,'Completada')
+ assert.equal((await command(assignee,{type:'agenda.save',task,edit:{id,version}})).status,400)
+ const reopened=await command(assignee,{...complete,version:version+1,completed:false})
+ assert.equal(reopened.status,200)
+ assert.equal(reopened.json.state.masters.agenda.find(item=>item.id===id).status,'Pendiente')
+})

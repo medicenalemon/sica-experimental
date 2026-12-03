@@ -1,4 +1,5 @@
 import { LayoutDashboard, Users, Truck, Wallet, Package, Warehouse, Upload, ChartNoAxesCombined, Settings, BookOpen, Factory, Info, Wrench, SlidersHorizontal } from 'lucide-react'
+import { agendaPath } from '@/domain/agenda'
 export const navigation=[
  {label:'Inicio',path:'/',icon:LayoutDashboard,items:[]},
  {label:'Clientes',path:'/clientes',icon:Users,items:[['Directorio','/clientes'],['Alta de clientes','/clientes/alta'],['Ventas y facturas','/clientes/ventas'],['Cobros','/clientes/cobros'],['Notas de crédito / débito','/clientes/notas'],['Pedidos de venta','/clientes/pedidos'],['Remitos de venta','/clientes/remitos'],['Cuenta corriente','/clientes/cuenta-corriente']]},
@@ -11,7 +12,7 @@ export const navigation=[
  {label:'Importaciones',path:'/importaciones',icon:Upload,items:[['Gestionar importaciones','/importaciones/gestionar'],['Saldos clientes','/importaciones/saldos-clientes'],['Saldos proveedores','/importaciones/saldos-proveedores'],['Historial','/importaciones/historial']]},
  {label:'Reportes',path:'/reportes',icon:ChartNoAxesCombined,items:[['Centro de reportes','/reportes'],['Ventas','/reportes/ventas'],['Compras y gastos','/reportes/compras'],['Financieros','/reportes/financieros'],['IVA ventas y compras','/reportes/impositivos'],['Retenciones y percepciones','/reportes/retenciones-percepciones'],['Inventario','/reportes/inventario'],['Cuentas corrientes','/reportes/cuentas-corrientes']]},
  {label:'Administración',path:'/administracion',icon:Settings,items:[['Usuarios y perfiles','/administracion/usuarios'],['Sesiones y terminales','/administracion/sesiones'],['Sucursales y unidades','/administracion/sucursales'],['Listas de precios','/administracion/listas-precios'],['Precios por artículo','/administracion/precios'],['Parámetros','/administracion/parametros'],['Auditoría','/administracion/auditoria']]},
- {label:'Herramientas',path:'/herramientas',icon:Wrench,items:[['Calculadora','/herramientas/calculadora'],['Bloc de notas','/herramientas/notas'],['Agenda','/herramientas/agenda']]},
+ {label:'Herramientas',path:'/herramientas',icon:Wrench,items:[['Calculadora','/herramientas/calculadora'],['Bloc de notas','/herramientas/notas'],['Agenda',agendaPath]]},
  {label:'Configuración',path:'/configuracion',icon:SlidersHorizontal,items:[]},
  {label:'Acerca de',path:'/acerca-de',icon:Info,items:[]},
 ]

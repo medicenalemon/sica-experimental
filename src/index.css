@@ -1718,6 +1718,29 @@ img {
 .attention-list>a { display:flex; align-items:center; justify-content:space-between; padding:14px 0; border-bottom:1px solid #edf1f5; font-size:12px; }
 .attention-list span { display:flex; align-items:center; gap:9px; color:#475569; }
 .attention-list strong { padding:2px 8px; border-radius:5px; background:#f1f5f9; font-size:12px; }
+.agenda-bell { position:relative; flex-shrink:0; margin-right:6px; }
+.agenda-bell-count { position:absolute; top:-3px; right:-7px; min-width:17px; padding:1px 4px; border-radius:10px; background:#c2410c; color:white; font-size:10px; font-weight:700; text-align:center; }
+.agenda-toolbar { display:flex; align-items:end; justify-content:space-between; flex-wrap:wrap; gap:16px; padding-bottom:16px; }
+.agenda-toolbar .erp-field { flex:0 1 195px; }
+.agenda-views { display:flex; gap:5px; flex-wrap:wrap; }
+.agenda-view { display:inline-flex; gap:7px; align-items:center; min-height:38px; padding:7px 10px; border:1px solid transparent; border-radius:7px; color:#475569; font-size:12px; font-weight:600; }
+.agenda-view:hover { background:#f8fafc; }
+.agenda-view[aria-current='page'] { color:#9a3412; background:#fff7ed; border-color:#fed7aa; }
+.agenda-view span { min-width:18px; text-align:center; font-variant-numeric:tabular-nums; }
+.agenda-list { list-style:none; margin:0; padding:0; }
+.agenda-task { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px 20px; padding:17px 0; border-top:1px solid #e2e8f0; }
+.agenda-task-content { flex:1 1 280px; min-width:0; }
+.agenda-task-heading,.agenda-task-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; }
+.agenda-task h2 { font-size:15px; margin:0; overflow-wrap:anywhere; }
+.agenda-status { display:inline-flex; width:max-content; border-radius:12px; padding:3px 8px; color:#475569; background:#f1f5f9; font-size:11px; font-weight:600; }
+.agenda-status[data-status='Vencida'] { color:#991b1b; background:#fee2e2; }
+.agenda-status[data-status='Vence hoy'] { color:#9a3412; background:#ffedd5; }
+.agenda-status[data-status='Completada'] { color:#166534; background:#dcfce7; }
+.agenda-description { margin:7px 0 0; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.agenda-task-meta { margin-top:8px; color:#475569; font-size:12px; }
+.agenda-task-meta span { display:inline-flex; gap:5px; align-items:center; }
+.agenda-empty { margin:0; border-top:1px solid #e2e8f0; padding:24px 0 8px; }
+.agenda-field-full { grid-column:1 / -1; }
 .quick-links { display:flex; flex-direction:column; gap:10px; margin-top:20px; font-size:12px; font-weight:500; color:#c2410c; }
 .quick-links a { display:flex; align-items:center; justify-content:space-between; }
 .activity-list>div { display:flex; gap:11px; margin-bottom:18px; }
@@ -1778,6 +1801,8 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
   .sidebar .sidebar-logo-symbol { display:block; }
   .sidebar:not(.collapsed):focus-within .sidebar-logo-full { display:block; }
   .sidebar:not(.collapsed):focus-within .sidebar-logo-symbol { display:none; }
+  .topbar-controls { flex-wrap:wrap; }
+  .branch-picker { min-width:0; }
 }
 @media print { .sidebar,.app-topbar,.environment-banner,.button,.toast,.table-toolbar { display:none!important; } .main-content { margin:0!important; } .erp-page { padding:0; } .table-scroll { overflow:visible; } }
 

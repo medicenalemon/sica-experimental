@@ -34,8 +34,10 @@ import StockReturnsPage from '@/pages/gestion/StockReturnsPage'
 import StockTransfersPage from '@/pages/gestion/StockTransfersPage'
 import ProductionPage from '@/pages/gestion/ProductionPage'
 import ToolsPage from '@/pages/gestion/ToolsPage'
+import AgendaPage from '@/pages/gestion/AgendaPage'
 import ModulePage, { NotFound } from '@/pages/gestion/ModulePage'
 import { modules } from '@/domain/modules'
+import { agendaPath } from '@/domain/agenda'
 import type { Kind, Side } from '@/domain/types'
 
 export default function App() {
@@ -45,6 +47,7 @@ export default function App() {
  ]
  return <StoreProvider><BrowserRouter><Routes><Route element={<AuthLayout/>}><Route path="/login" element={<LoginPage/>}/></Route><Route element={<ProtectedRoute/>}><Route element={<AppLayout/>}>
  <Route path="/" element={<DashboardPage/>}/><Route path="/produccion" element={<ProductionPage/>}/>
+ <Route path={agendaPath} element={<AgendaPage/>}/>
  {(['cliente','proveedor'] as Side[]).map(side=>{const base=side==='cliente'?'/clientes':'/proveedores';return <Route key={side}><Route path={base} element={<PartiesPage side={side}/>}/><Route path={`${base}/alta`} element={<PartiesPage key={`${side}-form`} side={side} form/>}/><Route path={`${base}/cuenta-corriente`} element={<CurrentAccount side={side}/>}/><Route path={`${base}/notas`} element={<DocumentsPage side={side} kind="credito" notes/>}/></Route>})}
  {operations.map(([path,side,kind])=>['credito','debito'].includes(kind)?<Route key={path} path={path} element={<DocumentsPage side={side} kind={kind} form/>}/>:<Route key={path}><Route path={path} element={<DocumentsPage side={side} kind={kind}/>}/><Route path={`${path}/${kind==='factura'?'factura':'nuevo'}`} element={<DocumentsPage side={side} kind={kind} form/>}/></Route>)}
  {modules.map(m=><Route key={m.path} path={m.path} element={<MasterPage key={m.path} path={m.path}/>}/>)}
