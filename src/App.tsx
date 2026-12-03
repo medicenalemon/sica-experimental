@@ -26,6 +26,8 @@ import AccountingPage from '@/pages/gestion/AccountingPage'
 import TreasuryPage, { ChequesPage } from '@/pages/gestion/TreasuryPage'
 import SessionsPage from '@/pages/gestion/SessionsPage'
 import SettingsPage, { UsersPage, AuditPage } from '@/pages/gestion/SettingsPage'
+import PayrollReceiptsPage from '@/pages/gestion/PayrollReceiptsPage'
+import { payrollReceiptPath } from '@/domain/payroll-receipts'
 import AboutPage from '@/pages/gestion/AboutPage'
 import EcommerceIntegrationsPage from '@/pages/gestion/EcommerceIntegrationsPage'
 import BulkAccountsPage from '@/pages/gestion/BulkAccountsPage'
@@ -71,6 +73,7 @@ export default function App() {
  <Route path="/finanzas/bancos/extractos" element={<BankStatementsPage/>}/>
  <Route path="/finanzas/liquidaciones-tarjetas" element={<CardsPage/>}/><Route path="/finanzas/cajas" element={<TreasuryPage/>}/><Route path="/finanzas/bancos" element={<TreasuryPage type="Banco"/>}/><Route path="/finanzas/cheques" element={<ChequesPage/>}/><Route path="/finanzas/cuentas" element={<AccountsSummary/>}/><Route path="/finanzas/impuestos" element={<ReportsPage type="impositivos"/>}/>
  <Route path="/finanzas/conciliacion-certificados" element={<TaxCertificatesPage/>}/><Route path="/reportes/retenciones-percepciones" element={<TaxMovementsPage/>}/><Route path="/reportes" element={<ReportsPage/>}/>{['ventas','compras','financieros','impositivos','inventario','cuentas-corrientes'].map(t=><Route key={t} path={`/reportes/${t}`} element={<ReportsPage key={t} type={t}/>}/>)}
+ <Route path={payrollReceiptPath} element={<PayrollReceiptsPage/>}/>
  <Route path="/contabilidad/conciliacion-iva-ventas" element={<VatSalesLedgerPage/>}/><Route path="/contabilidad/conciliacion-iva" element={<VatLedgerPage/>}/><Route path="/contabilidad/moneda-cierre" element={<ReexpressionPage/>}/><Route path="/contabilidad/estados" element={<StatementsPage/>}/><Route path="/contabilidad/bienes-de-uso" element={<FixedAssetsPage/>}/><Route path="/contabilidad/ingresos-devengados" element={<RevenueAccrualsPage/>}/><Route path="/contabilidad/servicios-devengados" element={<ServiceAccrualsPage/>}/><Route path="/contabilidad/apertura-ejercicio" element={<ExerciseOpeningPage/>}/><Route path="/contabilidad/cierre-resultados" element={<YearEndClosePage/>}/><Route path="/contabilidad/cierres" element={<AccountingClosePage/>}/><Route path="/contabilidad/inventario" element={<InventoryCostPage/>}/><Route path="/contabilidad" element={<AccountingPage/>}/>{['diario','mayor','balance','configuracion'].map(t=><Route key={t} path={`/contabilidad/${t}`} element={<AccountingPage key={t} type={t}/>}/>)}
  <Route path="/integraciones" element={<EcommerceIntegrationsPage/>}/>
  <Route path="/productos/ecommerce" element={<LegacyRoute to="/integraciones"/>}/>

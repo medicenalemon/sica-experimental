@@ -2,7 +2,6 @@ import type {ReceiptPrintModel} from './receipt-print'
 import {receiptPrintModel} from './receipt-print'
 import type {State} from './types'
 import {dateLabel} from './constants'
-import {downloadBlob} from './files'
 
 export interface ReceiptFonts {regular:Uint8Array;bold:Uint8Array}
 let browserFonts:Promise<ReceiptFonts>|undefined
@@ -14,15 +13,25 @@ async function fonts(){
 function base64(bytes:Uint8Array){let s='';for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(s)}
 const amount=(n:number)=>new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100)+' ARS'
 const clean=(v:unknown)=>String(v??'').normalize('NFC').replace(/\r\n?/g,'\n').replace(/\t/g,' ').replace(/[–—−‑]/g,'-').replace(/→/g,'>')
-export async function buildReceiptPdf(model:ReceiptPrintModel,fontBytes?:ReceiptFonts){
+export async function createReceiptPdfDocument(fontBytes?:ReceiptFonts){
  const [{jsPDF},pair]=await Promise.all([import('jspdf'),fontBytes||fonts()])
- const doc=new jsPDF({unit:'mm',format:'a4',compress:true}),margin=14,width=182,bottom=270,line=4.2
+ const doc=new jsPDF({unit:'mm',format:'a4',compress:true})
  for(const [name,data,style]of [['SicaSans.ttf',pair.regular,'normal'],['SicaSans-Bold.ttf',pair.bold,'bold']] as const){doc.addFileToVFS(name,base64(data));doc.addFont(name,'SicaSans',style)}
+ return doc
+}
+export function receiptPdfLines(doc:Awaited<ReturnType<typeof createReceiptPdfDocument>>,value:unknown,width:number,size=9,bold=false):string[]{
+ doc.setFont('SicaSans',bold?'bold':'normal');doc.setFontSize(size)
+ const s=clean(value),metadata=doc.getFont().metadata as {characterToGlyph?:(n:number)=>number}
+ if(typeof metadata.characterToGlyph!=='function')throw new Error('No se pudo verificar la fuente del PDF.')
+ for(const char of s){const code=char.codePointAt(0)!;if(char!=='\n'&&(code>65535||!metadata.characterToGlyph(code)))throw new Error(`La fuente de la constancia no representa el carácter ${char}. Conservá el dato original y revisá su representación antes de imprimir.`)}
+ return doc.splitTextToSize(s,width)
+}
+export async function buildReceiptPdf(model:ReceiptPrintModel,fontBytes?:ReceiptFonts){
+ const doc=await createReceiptPdfDocument(fontBytes),margin=14,width=182,bottom=270,line=4.2
  const title=model.document.kind==='cobro'?'RECIBO DE COBRO':'ORDEN DE PAGO',banner='CONSTANCIA INTERNA - SIN VALIDEZ FISCAL'
  let y=0
  function font(size=9,bold=false){doc.setFont('SicaSans',bold?'bold':'normal');doc.setFontSize(size)}
- function checked(v:unknown,bold=false){font(9,bold);const s=clean(v),metadata=doc.getFont().metadata as {characterToGlyph?:(n:number)=>number};if(typeof metadata.characterToGlyph!=='function')throw new Error('No se pudo verificar la fuente del PDF.');for(const c of s){const n=c.codePointAt(0)!;if(c!=='\n'&&(n>65535||!metadata.characterToGlyph(n)))throw new Error(`La fuente de la constancia no representa el carácter ${c}. Conservá el dato original y revisá su representación antes de imprimir.`)}return s}
- function lines(v:unknown,w=width,size=9,bold=false):string[]{const s=checked(v,bold);font(size,bold);return doc.splitTextToSize(s,w)}
+ function lines(v:unknown,w=width,size=9,bold=false){return receiptPdfLines(doc,v,w,size,bold)}
  function page(){
   doc.setFillColor(15,23,42);doc.rect(0,0,210,14,'F');doc.setTextColor(255,255,255);font(10,true);doc.text(banner,margin,9)
   doc.setTextColor(15,23,42);font(11,true);doc.text(title,margin,23);font(8);doc.text(model.document.number,margin,29)
@@ -75,4 +84,7 @@ export async function buildReceiptPdf(model:ReceiptPrintModel,fontBytes?:Receipt
  doc.setProperties({title:`SICA ${title} ${model.document.number}`,subject:banner,author:'SICA'})
  return doc
 }
-export async function exportReceiptPdf(s:State,documentId:string){const model=receiptPrintModel(s,documentId),doc=await buildReceiptPdf(model);downloadBlob(`SICA_INTERNO_${model.document.number}.pdf`,doc.output('blob'))}
+export async function receiptPdfFile(s:State,documentId:string) {
+ const model=receiptPrintModel(s,documentId),doc=await buildReceiptPdf(model)
+ return {name:`SICA_INTERNO_${model.document.number}.pdf`,blob:doc.output('blob')}
+}

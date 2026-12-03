@@ -1488,3 +1488,22 @@ test('agenda isolates tasks by assignee and preserves changes across updates and
  assert.equal(reopened.status,200)
  assert.equal(reopened.json.state.masters.agenda.find(item=>item.id===id).status,'Pendiente')
 })
+
+test('payroll model HTTP writes persist and stay scoped to payroll permissions',async()=>{
+ const {newPayrollTemplate}=await import('../.server/domain/payroll-receipts.js')
+ const user={id:'payroll-limited',name:'Usuario sin permiso de sueldos',username:'payrolllimited',role:'Personalizado',active:true,permissions:'/contabilidad/diario'}
+ const secret='Payroll-Only-Test-2026'
+ assert.equal((await command(admin,{type:'users.save',item:user,password:secret})).status,200)
+ const limited=await login(user.username,secret),current=app.repository.read()
+ const template=newPayrollTemplate(current.state.settings)
+ template.holder.name='Titular sintético';template.holder.email='titular@example.com';template.earnings[0].base='120000'
+ assert.equal((await command(limited,{type:'payroll.template.save',template})).status,403)
+ const saved=await command(admin,{type:'payroll.template.save',template})
+ assert.equal(saved.status,200)
+ const [record]=saved.json.state.payrollReceiptTemplates
+ assert.equal(record.holder.name,'Titular sintético')
+ assert.equal((await request('state',{auth:admin})).json.state.payrollReceiptTemplates[0].id,record.id)
+ assert.equal((await request('state',{auth:limited})).json.state.payrollReceiptTemplates,undefined)
+ const state=app.repository.read().state
+ assert.deepEqual(state.entries,current.state.entries);assert.deepEqual(state.documents,current.state.documents)
+})

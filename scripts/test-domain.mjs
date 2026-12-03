@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { test, after } from 'node:test'
 if(!globalThis.crypto)globalThis.crypto=webcrypto
 const dir=mkdtempSync(join(tmpdir(),'sica-domain-'))
-for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','files','account-statements','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','invoice-template','commands','auth','modules']) {
+for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','files','account-statements','contact-drafts','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','invoice-template','commands','auth','modules']) {
  const source=readFileSync(resolve(`src/domain/${name}.ts`),'utf8')
  writeFileSync(join(dir,`${name}.js`),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)
 }
@@ -1275,6 +1275,37 @@ test('invoice design is a validated company preference and survives older settin
  await executeCommand(s,actor,{type:'settings.save',settings:{...original,name:'Empresa renombrada'}})
  assert.deepEqual(s.settings.invoiceTemplate,template)
  validateState(JSON.parse(JSON.stringify(s)))
+})
+test('payroll models calculate exact cents and isolate employer charges from employee net',async()=>{
+ const {newPayrollTemplate,payrollLine,calculatePayroll,payrollReceipt,newPayrollPeriod,payrollAmountInWords}=require(join(dir,'payroll-receipts.js'))
+ const state=initialState(),actor={userId:'admin',name:'Administrador',role:'Administrador General',permissions:[]}
+ const model=newPayrollTemplate(state.settings)
+ model.holder={...model.holder,name:'Titular de prueba',cuil:'20-12345678-6'}
+ model.earnings[0].base='100000,01';model.earnings.push({...payrollLine('Reintegro'),base:'5000',remunerative:false})
+ model.deductions[0].rate='11';model.contributions[1].rate='18,25';model.contributions[1].base='75000'
+ const draft=payrollReceipt(model,{...newPayrollPeriod(),month:'2026-11'}),totals=draft.totals
+ assert.equal(totals.gross,10500001);assert.equal(totals.remunerative,10000001);assert.equal(totals.deductions[0].calculationBase,10000001)
+ assert.equal(totals.deducted,1100000);assert.equal(totals.groupTotals.seguridad,1368750);assert.equal(totals.net,9400001);assert.equal(totals.laborCost,11868751)
+ assert.equal(draft.netWords,'noventa y cuatro mil pesos con un centavo')
+ assert.equal(payrollAmountInWords(100000000),'un millón de pesos')
+ assert.equal(payrollAmountInWords(21021),'doscientos diez pesos con veintiún centavos')
+ const cents=calculatePayroll({...model,earnings:[{...payrollLine('Comisión'),base:'0,01',rate:'50'}],deductions:[],contributions:[]})
+ assert.equal(cents.gross,1)
+ for(const change of [{base:'-1'},{rate:'100,0001'},{rate:'-1'},{base:'2,345'}]){
+  const invalid={...model,deductions:[{...model.deductions[0],...change}]}
+  assert.throws(()=>calculatePayroll(invalid),/no negativo|entre 0 y 100/)
+ }
+ const command={type:'payroll.template.save',template:model}
+ await assert.rejects(executeCommand(state,{...actor,role:'Depósito'},command),/permiso/)
+ const before=structuredClone(state)
+ await executeCommand(state,actor,command)
+ const [stored]=state.payrollReceiptTemplates
+ assert.equal(stored.holder.name,'Titular de prueba');assert.equal(stored.version,1);assert.equal(stored.month,undefined)
+ await executeCommand(state,actor,{...command,template:{...model,modelName:'Turno mañana'},edit:{id:stored.id,version:1}})
+ assert.equal(state.payrollReceiptTemplates[0].version,2)
+ await assert.rejects(executeCommand(state,actor,{...command,edit:{id:stored.id,version:1}}),/cambió/)
+ assert.deepEqual(state.entries,before.entries);assert.deepEqual(state.documents,before.documents)
+ validateState(JSON.parse(JSON.stringify(state)))
 })
 test('statement identity conserves declared legal form, requires a fresh review after change and restores old unspecified expedients',async()=>{
  const {s,actor,input}=fsFixture();delete s.settings.legalForm

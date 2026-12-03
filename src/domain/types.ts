@@ -138,6 +138,7 @@ export interface Settings {accountingCloseId?:string;
   onboarding: boolean; accountMap: Record<string, string>; accountingStandard: string;
 }
 export interface State {
+  payrollReceiptTemplates?:import('./payroll-receipts').PayrollTemplate[];
   taxCertificates?:import('./tax-certificates').TaxCertificateRecord[];
   taxMovementSources?:import('./tax-movements').TaxMovementRow[];taxMovementSourceError?:string;
   version: 1; settings: Settings; parties: Party[]; products: Product[]; documents: Document[];

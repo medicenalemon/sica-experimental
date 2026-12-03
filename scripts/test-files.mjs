@@ -33,7 +33,7 @@ const {loadTextileDemo}=await import(pathToFileURL(join(dir,'demo.mjs')).href)
 const {createDocument}=await import(pathToFileURL(join(dir,'engine.mjs')).href)
 const {buildFiscalRequest,numberedRequest}=await import(pathToFileURL(join(dir,'fiscal.mjs')).href)
 const {fiscalPrintModel}=await import(pathToFileURL(join(dir,'fiscal-print.mjs')).href)
-const {buildFiscalPdf}=await import(pathToFileURL(join(dir,'fiscal-pdf.mjs')).href)
+const {buildFiscalPdf,invoiceExamplePdfFile}=await import(pathToFileURL(join(dir,'fiscal-pdf.mjs')).href)
 const statementDomain=await import(pathToFileURL(join(dir,'financial-statements.mjs')).href),statementFiles=await import(pathToFileURL(join(dir,'statement-files.mjs')).href)
 const inflationModel=await import(pathToFileURL(join(dir,'reexpression.mjs')).href),inflationFiles=await import(pathToFileURL(join(dir,'reexpression-files.mjs')).href),{reexpressionFixture}=await import('./reexpression-fixture.mjs')
 const inventoryRecoveryModel=await import(pathToFileURL(join(dir,'inventory-recoverability.mjs')).href),inventoryRecoveryFiles=await import(pathToFileURL(join(dir,'inventory-recoverability-files.mjs')).href)
@@ -162,6 +162,37 @@ test('production PDF paginates long authorization observations and retains their
 
 const receiptPrint=await import(pathToFileURL(join(dir,'receipt-print.mjs')).href),receiptPdf=await import(pathToFileURL(join(dir,'receipt-pdf.mjs')).href),receiptEngine=await import(pathToFileURL(join(dir,'engine.mjs')).href)
 const receiptFonts={regular:new Uint8Array(readFileSync('public/fonts/DejaVuSans.ttf')),bold:new Uint8Array(readFileSync('public/fonts/DejaVuSans-Bold.ttf'))}
+test('the configurable invoice example uses the real PDF with no fabricated authorization or scannable QR',async()=>{
+ const file=await invoiceExamplePdfFile({model:'moderno',color:'bordo'})
+ const result=spawnSync('pdftotext',['-','-'],{input:Buffer.from(await file.blob.arrayBuffer()),encoding:'utf8',timeout:20000})
+ assert.equal(result.status,0)
+ for(const label of ['EJEMPLO DE FACTURA - SIN VALIDEZ FISCAL','Cliente de ejemplo','24.200,00','Espacio para QR'])assert.ok(result.stdout.includes(label),label)
+ assert.ok(!result.stdout.includes('12345678901234'))
+})
+test('internal invoice PDFs retain line items, totals and the end of long documents',async()=>{
+ const {buildCommercialPdf}=await import(pathToFileURL(join(dir,'commercial-pdf.mjs')).href)
+ const {s,request}=printFixture('A',66)
+ const document=s.documents.find(d=>d.id===request.documentId)
+ document.observations='Observación completa de la copia interna'
+ const pdf=await buildCommercialPdf(s,document,receiptFonts),text=pdfText(pdf)
+ assert.ok(pdf.getNumberOfPages()>1)
+ for(const label of ['COPIA INTERNA - SIN VALIDEZ FISCAL',document.number,'PRINT-0','PRINT-65','textil 66','Observación completa de la copia interna'])assert.ok(text.includes(label),label)
+})
+test('classic payroll PDF keeps pay and deductions in one table, net in words, signatures and draft status',async()=>{
+ const {newPayrollTemplate,newPayrollPeriod,payrollLine,payrollReceipt}=await import(pathToFileURL(join(dir,'payroll-receipts.mjs')).href)
+ const {buildPayrollPdf}=await import(pathToFileURL(join(dir,'payroll-pdf.mjs')).href)
+ const model=newPayrollTemplate(initialState().settings)
+ model.holder={...model.holder,name:'María Núñez',employeeNumber:'0142',email:'individual@example.com',phone:'+5493815555555'}
+ model.earnings[0].base='100000';model.deductions[0].rate='10';model.contributions[1].rate='15'
+ const period={...newPayrollPeriod(),month:'2026-11'}
+ const doc=await buildPayrollPdf(payrollReceipt(model,period),receiptFonts),text=pdfText(doc)
+ assert.equal(doc.getNumberOfPages(),1)
+ for(const label of ['RECIBO DE HABERES','BORRADOR - SIN FIRMA NI CONSTANCIA DE PAGO','María Núñez','Legajo','0142','CONTRIBUCIONES PATRONALES','APORTES Y DEDUCCIONES','90.000,00','115.000,00','noventa mil pesos','Firma y aclaración del empleador','Firma y aclaración del trabajador'])assert.ok(text.includes(label),label)
+ assert.ok(!text.includes('individual@example.com'))
+ for(let index=0;index<36;index++)model.earnings.push({...payrollLine(`Concepto adicional ${index+1}`),base:'10',detail:'Unidad y determinación de prueba'})
+ const long=await buildPayrollPdf(payrollReceipt(model,period),receiptFonts),longText=pdfText(long)
+ assert.ok(long.getNumberOfPages()>1);assert.ok(longText.includes('Concepto adicional 36'));assert.ok(longText.includes('Neto a cobrar'))
+})
 function receiptFileFixture(){return receiptPrintFixture({initialState,loadTextileDemo,...receiptEngine})}
 test('receipt PDF preserves original mixed collection and supplier payment methods, Unicode labels and exact applications',async()=>{
  const f=receiptFileFixture()

@@ -9,9 +9,11 @@ import { canAccess } from '../.server/domain/permissions.js'
 import { modules } from '../.server/domain/modules.js'
 import {documentPath} from '../.server/domain/commands.js'
 import {canManageAgendaTask} from '../.server/domain/agenda.js'
+import {payrollReceiptPath} from '../.server/domain/payroll-receipts.js'
 
 export function projectState({revision,state},actor,{auditRecords=()=>[],decorate=()=>{}}={}){const allowed=path=>canAccess(actor,path),admin=actor.role==='Administrador General'
   state.masters.agenda=state.masters.agenda.filter(task=>canManageAgendaTask(task,actor))
+  if(!allowed(payrollReceiptPath))delete state.payrollReceiptTemplates
   state.taxMovementSources=[];delete state.taxMovementSourceError
   if(allowed(taxMovementsPath)||allowed(taxCertificatePath))try{state.taxMovementSources=taxMovementRows(state)}catch(error){state.taxMovementSourceError=error instanceof Error?error.message:'No se pudo revisar el origen impositivo.'}
   if(!allowed(taxCertificatePath))state.taxCertificates=[]

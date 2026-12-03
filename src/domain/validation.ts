@@ -44,6 +44,7 @@ import {validateTaxRules} from './tax-rules'
 import {validatePerceptionEvidence,validateDocumentTaxIdentity,validateTaxIdentity} from './tax-evidence'
 import {validateInventoryCosts} from './inventory-costing'
 import {validateInvoiceTemplate} from './invoice-template'
+import {validatePayrollTemplates} from './payroll-receipts'
 export function validateState(value:unknown): asserts value is State {
  if(!value||typeof value!=='object')throw new Error('La copia no contiene una base SICA.')
  const s=value as State
@@ -57,6 +58,7 @@ export function validateState(value:unknown): asserts value is State {
  validateTaxRules(s.masters.taxRules)
  validateRegistration(s.settings,s.masters.branches)
  if(s.settings.invoiceTemplate!==undefined)validateInvoiceTemplate(s.settings.invoiceTemplate)
+ validatePayrollTemplates(s.payrollReceiptTemplates)
  for(const document of s.documents)validatePerceptionEvidence(document)
  if(!s.masters.users.some(u=>u.active&&u.role==='Administrador General'))throw new Error('La copia necesita un Administrador General activo.')
  const branches=new Set(s.masters.branches.map(b=>b.id)),parties=new Set(s.parties.map(p=>p.id)),products=new Set(s.products.map(p=>p.id)),accounts=new Set(s.masters.accounts.map(a=>a.id))

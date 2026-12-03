@@ -1,17 +1,16 @@
 import type { FiscalRecord, FiscalRequest } from './fiscal'
 import { fiscalPrintModel } from './fiscal-print'
-import { downloadBlob } from './files'
 import { invoiceTemplateTheme } from './invoice-template'
 import type { InvoiceTemplate } from './invoice-template'
 
 const amount=(n:number)=>new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100)
 const numeric=(n:number)=>new Intl.NumberFormat('es-AR',{maximumFractionDigits:6}).format(n)
 const printable=(s:unknown)=>Array.from(String(s??'').normalize('NFC'),c=>c<' '&&c!=='\n'?' ':c).join('').replace(/[→–—]/g,'-').replace(/[^\n\u0020-\u00ff]/g,'?')
-export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord,template?:InvoiceTemplate) {
+export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord,template?:InvoiceTemplate,example=false) {
  const model=fiscalPrintModel(request,record),[{jsPDF},{default:QRCode}]=await Promise.all([import('jspdf'),import('qrcode')])
  const {model:design,accent,tint}=invoiceTemplateTheme(model.title==='Factura'?template:undefined)
  const modern=design==='moderno',compact=design==='compacto',ink='#0f172a'
- const production=record.environment==='produccion',simulation=production&&record.simulated===true,banner=production?(simulation?'SIMULACIÓN DE PRODUCCIÓN - SIN VALIDEZ FISCAL':'ORIGINAL - COMPROBANTE ELECTRÓNICO'):'HOMOLOGACIÓN - SIN VALIDEZ FISCAL'
+ const production=record.environment==='produccion',simulation=production&&record.simulated===true,banner=example?'EJEMPLO DE FACTURA - SIN VALIDEZ FISCAL':production?(simulation?'SIMULACIÓN DE PRODUCCIÓN - SIN VALIDEZ FISCAL':'ORIGINAL - COMPROBANTE ELECTRÓNICO'):'HOMOLOGACIÓN - SIN VALIDEZ FISCAL'
  const doc=new jsPDF({unit:'mm',format:'a4',compress:true}),width=186,margin=12
  const qr=QRCode.create(model.qrUrl,{errorCorrectionLevel:'M'}).modules
  let y=0
@@ -82,11 +81,36 @@ export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord,t
  if(production&&record.messages.length){if(y+15>258)newPage();text('OBSERVACIONES DE LA AUTORIZACIÓN ARCA',margin,y,width,9,true);y+=6;for(const message of record.messages){const lines=doc.splitTextToSize(printable(message),width);for(const line of lines){if(y+6>258)newPage();text(line,margin,y,width,8);y+=4}y+=3}}
  if(y+62>266)newPage();y+=5
  const side=42,cell=side/(qr.size+8);doc.setFillColor(255,255,255);doc.rect(margin,y,side,side,'F');doc.setFillColor(0,0,0)
- for(let row=0;row<qr.size;row++)for(let col=0;col<qr.size;col++)if(qr.get(row,col))doc.rect(margin+(col+4)*cell,y+(row+4)*cell,cell,cell,'F')
- text(production?(simulation?'CAE simulado':'CAE'):'CAE de homologación',62,y+7,136,10,true);text(record.cae,62,y+14,136,12,true);text(`Vencimiento del CAE: ${record.expires}`,62,y+21,136,9);text(production?(simulation?'Código QR de simulación.\nNo corresponde a una emisión real.':'Código QR para consulta del comprobante.\nConservá los datos y observaciones de la autorización.'):'QR de prueba conforme al formato ARCA.\nNo acredita una autorización productiva.',62,y+29,136,9);y+=side+6
- text(production?(simulation?'Ejemplo sintético de producción simulada. No se contactó ARCA y este documento no tiene validez fiscal.':'Representación del comprobante electrónico original a partir de la solicitud y autorización conservadas. Revisá las observaciones de ARCA que correspondan al comprobante.'):'Documento de prueba generado a partir de la solicitud fiscal conservada. No usar como factura legal. Pendiente validación de datos registrales y leyendas aplicables antes de habilitar producción.',margin,y,width,8)
+ if(example){doc.setDrawColor(accent);doc.rect(margin,y,side,side);text('Espacio para QR',margin+5,y+22,side-10,8,true);text('CAE y vencimiento del comprobante',62,y+13,136,10,true)}
+ else {
+  for(let row=0;row<qr.size;row++)for(let col=0;col<qr.size;col++)if(qr.get(row,col))doc.rect(margin+(col+4)*cell,y+(row+4)*cell,cell,cell,'F')
+  text(production?(simulation?'CAE simulado':'CAE'):'CAE de homologación',62,y+7,136,10,true);text(record.cae,62,y+14,136,12,true);text(`Vencimiento del CAE: ${record.expires}`,62,y+21,136,9);text(production?(simulation?'Código QR de simulación.\nNo corresponde a una emisión real.':'Código QR para consulta del comprobante.\nConservá los datos y observaciones de la autorización.'):'QR de prueba conforme al formato ARCA.\nNo acredita una autorización productiva.',62,y+29,136,9);y+=side+6
+  text(production?(simulation?'Ejemplo sintético de producción simulada. No se contactó ARCA y este documento no tiene validez fiscal.':'Representación del comprobante electrónico original a partir de la solicitud y autorización conservadas. Revisá las observaciones de ARCA que correspondan al comprobante.'):'Documento de prueba generado a partir de la solicitud fiscal conservada. No usar como factura legal. Pendiente validación de datos registrales y leyendas aplicables antes de habilitar producción.',margin,y,width,8)
+ }
  for(let page=1;page<=doc.getNumberOfPages();page++){doc.setPage(page);doc.setDrawColor(200,205,212);doc.line(margin,278,198,278);text(`SICA | ${banner} | Página ${page} de ${doc.getNumberOfPages()}`,margin,285,width,8)}
- doc.setProperties({title:`${production?(simulation?'SIMULACION-PRODUCCION':'ORIGINAL'):'HOMOLOGACION'} ${model.title} ${request.letter} ${model.number}`,subject:production&&!simulation?'Comprobante electrónico con CAE conservado':'Prueba sin validez fiscal',author:'SICA'})
+ doc.setProperties({title:`${example?'EJEMPLO':production?(simulation?'SIMULACION-PRODUCCION':'ORIGINAL'):'HOMOLOGACION'} ${model.title} ${request.letter} ${model.number}`,subject:production&&!simulation&&!example?'Comprobante electrónico con CAE conservado':'Prueba sin validez fiscal',author:'SICA'})
  return {doc,model}
 }
-export async function exportFiscalPdf(request:FiscalRequest,record:FiscalRecord,template?:InvoiceTemplate){const {doc,model}=await buildFiscalPdf(request,record,template);downloadBlob(`${record.environment==='produccion'?(record.simulated?'SIMULACION-PRODUCCION':'COMPROBANTE'):'HOMOLOGACION'}-${request.letter}-${model.number}.pdf`,doc.output('blob'))}
+export async function fiscalPdfFile(request:FiscalRequest,record:FiscalRecord,template?:InvoiceTemplate) {
+ const {doc,model}=await buildFiscalPdf(request,record,template)
+ const prefix=record.environment==='produccion'?(record.simulated?'SIMULACION-PRODUCCION':'COMPROBANTE'):'HOMOLOGACION'
+ return {name:`${prefix}-${request.letter}-${model.number}.pdf`,blob:doc.output('blob')}
+}
+
+export async function invoiceExamplePdfFile(template:InvoiceTemplate) {
+ const environment='produccion',issuer='30712345671',receiver='20123456786',point=1,type=6,number=1
+ const request:FiscalRequest={
+  environment,issuer,point,type,letter:'B',documentId:'ejemplo',
+  detail:{Concepto:1,DocTipo:80,DocNro:receiver,CbteDesde:number,CbteHasta:number,CbteFch:'20261201',ImpTotal:2420000,ImpTotConc:0,ImpNeto:2000000,ImpOpEx:0,ImpTrib:0,ImpIVA:420000,MonId:'PES',MonCotiz:1,CondicionIVAReceptorId:5},
+  iva:[{Id:5,BaseImp:2000000,Importe:420000}],tributes:[],associated:[],
+  snapshot:{
+   issuer:{name:'Comercio de ejemplo',cuit:issuer,iva:'Responsable Inscripto',address:'Domicilio de muestra',iibbRegistration:'Inscripción de ejemplo',activityStart:'2020-01-01'},
+   receiver:{name:'Cliente de ejemplo',cuit:receiver,iva:'Consumidor Final',address:'Domicilio de muestra'},
+   branchName:'Sucursal de muestra',saleTerms:'Contado',nationalIndirect:{amount:0,reference:'Ejemplo'},
+   lines:[{productId:'ejemplo',description:'Artículo de ejemplo',unit:'Unidad',quantity:2,price:1210000,tax:'21',discount:0}],
+  },
+ }
+ const record:FiscalRecord={environment,simulated:true,state:'aprobado',point,type,number,cae:'12345678901234',expires:'2026-12-11',messages:[],updated:'2026-12-01'}
+ const {doc}=await buildFiscalPdf(request,record,template,true)
+ return {name:'Factura de ejemplo.pdf',blob:doc.output('blob')}
+}

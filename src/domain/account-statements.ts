@@ -2,6 +2,7 @@ import { documentSign } from './engine'
 import { exportXlsx } from './files'
 import { money } from './constants'
 import type { Party, Side, State } from './types'
+import { contactDraftLinks } from './contact-drafts'
 
 export function accountStatement(state: State, side: Side, partyId: string, branch: string, through = '') {
  const documents = state.documents.filter(doc => doc.side === side && (!partyId || doc.partyId === partyId) &&
@@ -39,12 +40,5 @@ export function downloadAccountStatement(state: State, party: Party, branch = 'a
 export function statementContacts(party: Party, company: string) {
  const subject = `Estado de cuenta corriente · ${company}`
  const body = `Hola, ${party.name}. Te compartimos el estado actualizado de tu cuenta corriente. Saludos, ${company}.`
- const email = party.email?.trim().match(/^([^\s@,;]+)@([a-z\d.-]+\.[a-z\d-]+)$/i)
- const phone = party.phone?.trim() ?? ''
- const digits = phone.replace(/\D/g,'')
- const international = phone.startsWith('+') ? digits : digits.startsWith('00') ? digits.slice(2) : digits.length===10 ? `54${digits}` : digits
- return {
-  email: email ? `mailto:${encodeURIComponent(email[1])}@${email[2]}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` : '',
-  whatsapp: /^[1-9]\d{7,14}$/.test(international) ? `https://wa.me/${international}?text=${encodeURIComponent(body)}` : '',
- }
+ return contactDraftLinks(party,subject,body)
 }

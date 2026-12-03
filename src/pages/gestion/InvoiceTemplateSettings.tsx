@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { CSSProperties, FormEvent } from 'react'
-import { DollarSign, QrCode } from 'lucide-react'
+import { DollarSign } from 'lucide-react'
+import { PdfPreview } from '@/components/gestion/PdfPreview'
+import { usePdfFile } from '@/components/gestion/usePdfFile'
 import { Modal, Panel } from '@/components/gestion/UI'
-import { defaultInvoiceTemplate, invoiceColors, invoiceModels, invoiceTemplateTheme } from '@/domain/invoice-template'
+import { defaultInvoiceTemplate, invoiceColors, invoiceModels } from '@/domain/invoice-template'
 import type { InvoiceTemplate } from '@/domain/invoice-template'
 import { useStore } from '@/state/context'
 
@@ -56,20 +58,11 @@ export default function InvoiceTemplateSettings() {
  </>
 }
 
-function InvoiceExample({template}:{template:InvoiceTemplate}) {
- const {model,accent,tint}=invoiceTemplateTheme(template)
- return <figure className="invoice-preview" data-model={model} style={{ '--invoice-accent':accent,'--invoice-tint':tint } as CSSProperties}>
-  <figcaption>Vista previa · Sin validez fiscal</figcaption>
-  <div className="invoice-preview-body">
-   <header className="invoice-preview-heading"><strong>Factura</strong><b>B</b><small>Cód. 006<br/>Nº 00001-00000001</small></header>
-   <div className="invoice-preview-party"><strong>Emisor</strong><p>Comercio de ejemplo</p><p>Responsable Inscripto</p></div>
-   <div className="invoice-preview-party"><strong>Receptor</strong><p>Cliente de ejemplo · A consumidor final</p></div>
-   <table><thead><tr><th>Descripción</th><th>Cant.</th><th>Importe</th></tr></thead>
-    <tbody><tr><td>Artículo de ejemplo</td><td>2</td><td>$ 24.200,00</td></tr></tbody>
-   </table>
-   <p className="invoice-preview-total">Total $ 24.200,00</p>
-   <small>IVA contenido $ 4.200,00</small>
-   <footer><QrCode size={29} aria-hidden="true"/><small>CAE y QR de ejemplo</small></footer>
-  </div>
- </figure>
+function InvoiceExample({template:{model,color}}:{template:InvoiceTemplate}) {
+ const load=useCallback(async()=>{
+  const {invoiceExamplePdfFile}=await import('@/domain/fiscal-pdf')
+  return invoiceExamplePdfFile({model,color})
+ },[model,color])
+ const result=usePdfFile(load)
+ return <PdfPreview file={result?.file} error={result?.error} label="Vista previa del diseño de factura"/>
 }
