@@ -1958,3 +1958,36 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 .pdf-preview-message { margin:12px 0; color:#475569; }
 .pdf-preview-text { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .pdf-preview-actions { position:sticky; bottom:-1px; z-index:1; background:#fff; padding-bottom:8px; }
+
+.recycle-bin-count { font-size:12px; margin-bottom:14px; }
+.recycle-bin-page .empty-state { min-height:160px; }
+.recycle-bin-shortcut {
+ position:fixed;
+ inset:auto max(24px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) auto;
+ z-index:90;
+ display:grid;
+ place-items:center;
+ padding:7px;
+ border:1px solid #fb923c;
+ border-radius:50%;
+ background:#fff;
+ color:#b7430c;
+ box-shadow:0 0 0 4px #ffedd5, 0 4px 12px #7c2d1230;
+}
+.recycle-bin-shortcut:hover { background:#fff7ed; color:#9a3412; }
+.recycle-bin-shortcut:focus-visible { outline:2px solid #9a3412; outline-offset:5px; }
+.recycle-bin-shortcut svg { inline-size:1cm; block-size:1cm; }
+.recycle-bin-shortcut span {
+ position:absolute;
+ inset:0 -5px auto auto;
+ min-width:18px;
+ padding:1px 4px;
+ border-radius:10px;
+ background:#9a3412;
+ color:#fff;
+ font-size:10px;
+ font-weight:700;
+ text-align:center;
+}
+.app-layout:has(.recycle-bin-shortcut) .toast { bottom:82px; }
+@media print { .recycle-bin-shortcut { display:none; } }

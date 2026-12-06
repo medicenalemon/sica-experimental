@@ -1507,3 +1507,57 @@ test('payroll model HTTP writes persist and stay scoped to payroll permissions',
  const state=app.repository.read().state
  assert.deepEqual(state.entries,current.state.entries);assert.deepEqual(state.documents,current.state.documents)
 })
+
+test('recycle bin HTTP persists deletions, only restores the actor’s own records, and purges expired items',async()=>{
+ const {initialState}=await import('../.server/domain/seed.js')
+ const {loadTextileDemo}=await import('../.server/domain/demo.js')
+ const {recycleRetention,recycleParty}=await import('../.server/domain/recycle-bin.js')
+ const setup=app.repository.read(),inputState=setup.state,demo=initialState()
+ loadTextileDemo(demo)
+ const client={...demo.parties.find(party=>party.side==='cliente'),seller:'',code:'PAP-CLI'}
+ const supplier={...demo.parties.find(party=>party.side==='proveedor'),code:'PAP-PRO'}
+ const secret='Recycle-Only-Test-2026'
+ const operator={id:'recycle-operator',name:'Operador de prueba',username:'recycleoperator',role:'Personalizado',active:true,permissions:'/clientes/alta'}
+ const fixture={...client,id:crypto.randomUUID(),code:'PAP-EXPIRADO',name:'Cliente vencido de prueba'}
+ inputState.parties.push(client,supplier,fixture)
+ recycleParty(inputState,{userId:'admin'},fixture.id,'cliente',Date.now()-recycleRetention-1000)
+ const restored=await request('restore',{auth:admin,input:{revision:setup.revision,requestId:crypto.randomUUID(),command:{state:inputState}}})
+ assert.equal(restored.status,200,restored.json.error)
+ assert.equal((await request('state',{auth:admin})).json.state.recycleBinNeedsCleanup,true)
+ assert.deepEqual((await request('state',{auth:admin})).json.state.recycleBin,[])
+ assert.equal((await command(admin,{type:'recycle.restore',id:inputState.recycleBin[0].id})).status,400)
+ assert.equal((await command(admin,{type:'recycle.purge'})).status,200)
+ assert.equal(app.repository.read().state.recycleBin,undefined)
+ assert.equal(app.repository.read().state.parties.find(party=>party.id===fixture.id).archived,true)
+
+ assert.equal((await command(admin,{type:'users.save',item:operator,password:secret})).status,200)
+ const owner=await login(operator.username,secret)
+ const revision=app.repository.read().revision,requestId=crypto.randomUUID()
+ const archive={type:'party.archive',id:client.id,side:'cliente'}
+ const deletion=await command(owner,archive,revision,requestId)
+ assert.equal(deletion.status,200,deletion.json.error)
+ const [customerEntry]=deletion.json.state.recycleBin
+ assert.equal(customerEntry.userId,operator.id)
+ assert.equal((await command(owner,archive,revision,requestId)).json.state.recycleBin.length,1)
+ assert.deepEqual((await request('state',{auth:admin})).json.state.recycleBin,[])
+ assert.equal((await command(admin,{type:'recycle.restore',id:customerEntry.id})).status,400)
+ const supplierRemoved=await command(admin,{type:'party.archive',id:supplier.id,side:'proveedor'})
+ assert.equal(supplierRemoved.status,200,supplierRemoved.json.error)
+ const [supplierEntry]=supplierRemoved.json.state.recycleBin
+ const cheque={id:crypto.randomUUID(),number:'PAP-001',amount:5000,issued:operationDate,due:operationDate,bank:'nacion',holder:'Cheque de prueba',branchId:'central',partyId:'',type:'Propio',status:'En cartera',receiptId:''}
+ assert.equal((await command(admin,{type:'cheque.save',cheque})).status,200)
+ const chequeRemoved=await command(admin,{type:'cheque.delete',id:cheque.id})
+ assert.equal(chequeRemoved.status,200,chequeRemoved.json.error)
+ assert.equal(chequeRemoved.json.state.cheques.some(item=>item.id===cheque.id),false)
+ const chequeEntry=chequeRemoved.json.state.recycleBin.find(item=>item.kind==='cheque')
+ assert.equal((await request('state',{auth:owner})).json.state.recycleBin.length,1)
+ assert.equal((await command(owner,{type:'recycle.restore',id:chequeEntry.id})).status,400)
+ assert.equal((await command(owner,{type:'recycle.restore',id:customerEntry.id})).status,200)
+ assert.equal((await command(admin,{type:'recycle.restore',id:supplierEntry.id})).status,200)
+ const finished=await command(admin,{type:'recycle.restore',id:chequeEntry.id})
+ assert.equal(finished.status,200,finished.json.error)
+ assert.equal(finished.json.state.parties.find(party=>party.id===client.id).archived,undefined)
+ assert.equal(finished.json.state.parties.find(party=>party.id===supplier.id).archived,undefined)
+ assert.deepEqual(finished.json.state.cheques.find(item=>item.id===cheque.id),cheque)
+ assert.equal(finished.json.state.recycleBin,undefined)
+})

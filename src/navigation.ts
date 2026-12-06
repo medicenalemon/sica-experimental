@@ -1,3 +1,4 @@
+import { recycleBinPath } from '@/domain/recycle-bin'
 import { payrollReceiptPath } from '@/domain/payroll-receipts'
 import { LayoutDashboard, Users, Truck, Wallet, Package, Warehouse, FolderSearch, Link2, ChartNoAxesCombined, Settings, BookOpen, Factory, Info, Wrench, SlidersHorizontal } from 'lucide-react'
 import { agendaPath, taskRoulettePath } from '@/domain/agenda'
@@ -13,8 +14,8 @@ export const navigation=[
  {label:'Repositorio Inteligente',path:'/repositorio-inteligente',icon:FolderSearch,items:[['ABM Clientes','/clientes'],['Alta de clientes','/clientes/alta'],['ABM Proveedores','/proveedores'],['Alta de proveedores','/proveedores/alta'],['Extractos bancarios','/finanzas/bancos/extractos'],['Entidades bancarias','/finanzas/entidades'],['Plan de cuentas','/contabilidad/plan'],['Listas de precios','/administracion/listas-precios'],['Importaciones','/importaciones']]},
  {label:'Integraciones por SKU',path:'/integraciones',icon:Link2,items:[]},
  {label:'Reportes',path:'/reportes',icon:ChartNoAxesCombined,items:[['Centro de reportes','/reportes'],['Ventas','/reportes/ventas'],['Compras y gastos','/reportes/compras'],['Financieros','/reportes/financieros'],['IVA ventas y compras','/reportes/impositivos'],['Retenciones y percepciones','/reportes/retenciones-percepciones'],['Inventario','/reportes/inventario'],['Cuentas corrientes','/reportes/cuentas-corrientes'],['Cuentas Corrientes Masivas','/reportes/cuentas-corrientes-masivas']]},
- {label:'Administración',path:'/administracion',icon:Settings,items:[['Usuarios y perfiles','/administracion/usuarios'],['Sesiones y terminales','/administracion/sesiones'],['Sucursales y unidades','/administracion/sucursales'],['Precios por artículo','/administracion/precios'],['Parámetros','/administracion/parametros'],['Auditoría','/administracion/auditoria'],['Agenda',agendaPath],['Ruleta de tareas',taskRoulettePath]]},
- {label:'Herramientas',path:'/herramientas',icon:Wrench,items:[['Calculadora','/herramientas/calculadora'],['Bloc de notas','/herramientas/notas']]},
- {label:'Configuración',path:'/configuracion',icon:SlidersHorizontal,items:[]},
+ {label:'Administración',path:'/administracion',icon:Settings,items:[['Precios por artículo','/administracion/precios'],['Auditoría','/administracion/auditoria'],['Agenda',agendaPath],['Ruleta de tareas',taskRoulettePath]]},
+ {label:'Herramientas',path:'/herramientas',icon:Wrench,items:[['Calculadora','/herramientas/calculadora'],['Bloc de notas','/herramientas/notas'],['Papelera de reciclaje',recycleBinPath]]},
+ {label:'Configuración',path:'/configuracion',icon:SlidersHorizontal,items:[['General','/configuracion'],['Usuarios y perfiles','/administracion/usuarios'],['Sesiones y terminales','/administracion/sesiones'],['Sucursales y unidades','/administracion/sucursales'],['Parámetros','/administracion/parametros']]},
  {label:'Acerca de',path:'/acerca-de',icon:Info,items:[]},
 ]

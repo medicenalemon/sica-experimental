@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { test, after } from 'node:test'
 if(!globalThis.crypto)globalThis.crypto=webcrypto
 const dir=mkdtempSync(join(tmpdir(),'sica-domain-'))
-for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','files','account-statements','contact-drafts','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','invoice-template','commands','auth','modules']) {
+for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','files','account-statements','contact-drafts','recycle-bin','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','invoice-template','commands','auth','modules']) {
  const source=readFileSync(resolve(`src/domain/${name}.ts`),'utf8')
  writeFileSync(join(dir,`${name}.js`),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)
 }
@@ -1816,3 +1816,41 @@ test('ecommerce links block repeat listings on the same platform, including earl
  assert.equal(state.masters.ecommerce.length,2)
 })
 after(()=>rmSync(dir,{recursive:true,force:true}))
+
+test('recycle bin makes the seven-day window exact and keeps archived counterparties for historical references',()=>{
+ const {activeRecycleEntries,expiredRecycleEntriesForUser,purgeExpiredRecycleEntries,recycleCheque,recycleParty,recycleRetention,restoreRecycleEntry}=require(join(dir,'recycle-bin.js'))
+ const state=initialState()
+ require(join(dir,'demo.js')).loadTextileDemo(state)
+ const client=state.parties.find(item=>item.side==='cliente'),supplier=state.parties.find(item=>item.side==='proveedor')
+ const actor={userId:'admin',role:'Administrador General',name:'Responsable de prueba',permissions:[]}
+ const operator={...actor,userId:'accounts',role:'Personalizado',permissions:['/clientes/alta']}
+ const now=Date.parse('2026-12-05T12:00:00Z')
+ recycleParty(state,operator,client.id,'cliente',now)
+ recycleParty(state,actor,supplier.id,'proveedor',now)
+ const [removedClient,removedSupplier]=state.recycleBin
+ assert.deepEqual(activeRecycleEntries(state,operator,now),[removedClient])
+ assert.deepEqual(activeRecycleEntries(state,actor,now),[removedSupplier])
+ assert.throws(()=>restoreRecycleEntry(state,actor,removedClient.id,now),/no está disponible/)
+ assert.throws(()=>restoreRecycleEntry(state,{...operator,permissions:[]},removedClient.id,now),/no está disponible/)
+ assert.equal(restoreRecycleEntry(state,operator,removedClient.id,now+recycleRetention-1),client.name)
+ assert.equal(client.archived,undefined)
+ assert.throws(()=>restoreRecycleEntry(state,actor,removedSupplier.id,now+recycleRetention),/no está disponible/)
+ assert.equal(expiredRecycleEntriesForUser(state,actor,now+recycleRetention),true)
+ purgeExpiredRecycleEntries(state,now+recycleRetention)
+ assert.equal(state.recycleBin,undefined)
+ assert.equal(supplier.archived,true)
+
+ const cheque={id:'recycled-cheque',number:'3399',amount:5000,issued:'2026-12-05',due:'2026-12-08',bank:'nacion',holder:'Titular de prueba',branchId:'central',partyId:client.id,type:'Terceros',status:'En cartera',receiptId:''}
+ state.cheques.push({ ...cheque, paymentId:'applied' })
+ assert.throws(()=>recycleCheque(state,actor,cheque.id,now),/sin aplicación/)
+ state.cheques=[cheque]
+ recycleCheque(state,actor,cheque.id,now)
+ const removedCheque=state.recycleBin[0]
+ assert.deepEqual(state.cheques,[])
+ state.cheques.push({...cheque,id:'conflicting-cheque'})
+ assert.throws(()=>restoreRecycleEntry(state,actor,removedCheque.id,now),/mismo número y banco/)
+ assert.equal(state.recycleBin[0].id,removedCheque.id)
+ state.cheques=[]
+ restoreRecycleEntry(state,actor,removedCheque.id,now)
+ assert.deepEqual(state.cheques,[cheque])
+})

@@ -37,6 +37,8 @@ import BankStatementsPage from '@/pages/gestion/BankStatementsPage'
 import StockReturnsPage from '@/pages/gestion/StockReturnsPage'
 import StockTransfersPage from '@/pages/gestion/StockTransfersPage'
 import ProductionPage from '@/pages/gestion/ProductionPage'
+import RecycleBinPage from '@/pages/gestion/RecycleBinPage'
+import { recycleBinPath } from '@/domain/recycle-bin'
 import ToolsPage from '@/pages/gestion/ToolsPage'
 import AgendaPage from '@/pages/gestion/AgendaPage'
 import TaskRoulettePage from '@/pages/gestion/TaskRoulettePage'
@@ -58,6 +60,7 @@ export default function App() {
  ]
  return <StoreProvider><BrowserRouter><Routes><Route element={<AuthLayout/>}><Route path="/login" element={<LoginPage/>}/></Route><Route element={<ProtectedRoute/>}><Route element={<AppLayout/>}>
  <Route path="/" element={<DashboardPage/>}/><Route path="/produccion" element={<ProductionPage/>}/>
+ <Route path={recycleBinPath} element={<RecycleBinPage/>}/>
  <Route path={agendaPath} element={<AgendaPage/>}/>
  <Route path={taskRoulettePath} element={<TaskRoulettePage/>}/>
  <Route path="/herramientas/agenda" element={<LegacyRoute to={agendaPath}/>}/>
