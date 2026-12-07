@@ -60,6 +60,10 @@ export function validateState(value:unknown): asserts value is State {
  validateRegistration(s.settings,s.masters.branches)
  if(s.settings.invoiceTemplate!==undefined)validateInvoiceTemplate(s.settings.invoiceTemplate)
  validatePayrollTemplates(s.payrollReceiptTemplates)
+ if(s.retiredDocumentSequences!==undefined && (!s.retiredDocumentSequences || typeof s.retiredDocumentSequences!=='object' ||
+  Array.isArray(s.retiredDocumentSequences) || Object.values(s.retiredDocumentSequences).some(sequence=>!Number.isSafeInteger(sequence)||sequence<1))) {
+  throw new Error('La numeración conservada de comprobantes es inválida.')
+ }
  validateRecycleBin(s)
  for(const document of s.documents)validatePerceptionEvidence(document)
  if(!s.masters.users.some(u=>u.active&&u.role==='Administrador General'))throw new Error('La copia necesita un Administrador General activo.')

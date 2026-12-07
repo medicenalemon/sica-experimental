@@ -16,7 +16,11 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
   const now=Date.now()
   delete state.recycleBinNeedsCleanup
   if(expiredRecycleEntriesForUser(state,actor,now))state.recycleBinNeedsCleanup=true
-  if(state.recycleBin)state.recycleBin=activeRecycleEntries(state,actor,now)
+  if(state.recycleBin)state.recycleBin=activeRecycleEntries(state,actor,now).map(entry=>{
+   if('operation' in entry){const {operation,...summary}=entry;void operation;return summary}
+   return entry
+  })
+  delete state.retiredDocumentSequences
   state.masters.agenda=state.masters.agenda.filter(task=>canManageAgendaTask(task,actor))
   if(!allowed(payrollReceiptPath))delete state.payrollReceiptTemplates
   state.taxMovementSources=[];delete state.taxMovementSourceError

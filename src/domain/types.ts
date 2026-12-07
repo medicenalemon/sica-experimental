@@ -138,6 +138,7 @@ export interface Settings {accountingCloseId?:string;
   onboarding: boolean; accountMap: Record<string, string>; accountingStandard: string;
 }
 export interface State {
+  retiredDocumentSequences?:Record<string,number>;
   recycleBin?:import('./recycle-bin').RecycleEntry[];
   recycleBinNeedsCleanup?:true;
   payrollReceiptTemplates?:import('./payroll-receipts').PayrollTemplate[];

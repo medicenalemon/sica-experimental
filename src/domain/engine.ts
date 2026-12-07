@@ -1,3 +1,4 @@
+import {nextDocumentNumber} from './document-numbering'
 import {captureReceiptSnapshot} from './receipt-print'
 import {assertDocumentInput,normalizeDocumentPayments,assertDocumentSource,assertAllocationTarget} from './document-rules'
 import {applicationAmount,assertApplicationAllocationDate} from './account-applications'
@@ -266,15 +267,13 @@ export function createDocument(state: State, input: Omit<Document,'id'|'number'|
   }
   if (allocated > Math.abs(t.total)) throw new Error('Las aplicaciones superan el importe del recibo o nota.')
   const id = uid()
-  const prefixes: Record<Kind,string> = { factura:'FC', credito:'NC', debito:'ND', cobro:'RC', pago:'OP', pedido:'NP', remito:'RM', 'orden-compra':'OC', saldo:'SI' }
-  const seq = state.documents.filter(d => d.kind === input.kind && d.branchId === input.branchId && d.letter === input.letter).length + 1
   const documentPayments=input.payments.map(original=>{
     const p={...original};delete p.taxIdentity;delete p.agent;delete p.agentUnknownReason
     if(input.kind!=='cobro'||!isCardPayment(p.method))return {...p}
     const due=new Date(`${input.date}T12:00:00Z`);due.setUTCDate(due.getUTCDate()+Number(state.masters.cards.find(c=>c.id===p.cardId)?.settlementDays||0))
     return {...p,cardDue:due.toISOString().slice(0,10)}
   })
-  const doc: Document = { ...input, payments:documentPayments, ...t, id, allocations, number: `INT-${prefixes[input.kind]}-${input.letter}-${String(branch.point).padStart(5,'0')}-${String(seq).padStart(8,'0')}`, fiscalStatus: input.letter === 'X' || !invoice ? 'interno' : 'pendiente' }
+  const doc: Document = { ...input, payments:documentPayments, ...t, id, allocations, number: nextDocumentNumber(state,input,branch.point), fiscalStatus: input.letter === 'X' || !invoice ? 'interno' : 'pendiente' }
   delete doc.taxIdentity;delete doc.receiptSnapshot
   if(receipt&&documentPayments.some(p=>p.method==='Retención')||invoice&&!doc.accountOnly&&doc.perceptions>0)doc.taxIdentity=documentTaxIdentity(state,party.id)
   if(receipt)doc.receiptSnapshot=captureReceiptSnapshot(state,doc)

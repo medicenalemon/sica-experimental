@@ -5,7 +5,7 @@ import { recycleBinPath, recycleEntryExpiresAt } from '@/domain/recycle-bin'
 import { useRecycleBin } from '@/hooks/useRecycleBin'
 import { useStore } from '@/state/context'
 
-const entryTypes = { cliente: 'Cliente', proveedor: 'Proveedor', cheque: 'Cheque' }
+const entryTypes = { cliente: 'Cliente', proveedor: 'Proveedor', cheque: 'Cheque', 'factura-venta': 'Factura de venta', 'factura-compra': 'Factura de proveedor', cobro: 'Cobro', pago: 'Pago', transferencia: 'Transferencia de caja' }
 const dateTime = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short' })
 
 export default function RecycleBinPage() {
@@ -30,7 +30,7 @@ export default function RecycleBinPage() {
     <p>Elementos eliminados por tu usuario. Se conservan durante 7 días desde su eliminación.</p>
    </div>
   </header>
-  <Hint>La papelera permite restaurar clientes, proveedores archivados y cheques eliminados sin aplicación. Los elementos vencidos se quitan automáticamente al abrir esta sección.</Hint>
+  <Hint>La papelera permite restaurar clientes, proveedores, cheques sin aplicación, facturas, cobros, pagos y transferencias de caja. Los elementos vencidos se quitan automáticamente al abrir esta sección.</Hint>
   <Panel title="Tus elementos eliminados">
    <p className="muted recycle-bin-count" aria-live="polite">{entries.length} {entries.length === 1 ? 'registro' : 'registros'}</p>
    {entries.length ? <div className="table-scroll">

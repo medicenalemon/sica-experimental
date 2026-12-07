@@ -1561,3 +1561,73 @@ test('recycle bin HTTP persists deletions, only restores the actor’s own recor
  assert.deepEqual(finished.json.state.cheques.find(item=>item.id===cheque.id),cheque)
  assert.equal(finished.json.state.recycleBin,undefined)
 })
+
+test('operational recycle HTTP scopes snapshots, preserves fiscal requests, and restores the original journal',async()=>{
+ const {fiscalProductionFixture,simulatedFiscalClient}=await import('./fiscal-production-fixture.mjs')
+ const {initialState}=await import('../.server/domain/seed.js')
+ const {loadTextileDemo}=await import('../.server/domain/demo.js')
+ const {createDocument}=await import('../.server/domain/engine.js')
+ const f=fiscalProductionFixture({initialState,loadTextileDemo,createDocument,today})
+ const {state}=f
+ state.documents=state.documents.filter(d=>d.id!==f.note.id)
+ state.entries=state.entries.filter(e=>e.documentId!==f.note.id)
+ const local=createDocument(state,{...f.invoice,letter:'X'},'Administrador General')
+ const originalJournal=state.entries.find(e=>e.documentId===local.id)
+ let repository
+ const instance=await createApplication({filename:join(dir,'operations-recycle.sqlite'),adminPassword:password,origins:[origin],
+  arca:{mode:'produccion',cuit:state.settings.cuit},arcaClient:simulatedFiscalClient({repository:()=>repository,timeoutFirst:true})})
+ repository=instance.repository
+ await new Promise(resolve=>instance.server.listen(0,'127.0.0.1',resolve))
+ const api=`http://127.0.0.1:${instance.server.address().port}/api/`
+ async function call(path,auth,input) {
+  const r=await fetch(api+path,{method:input?'POST':'GET',headers:{Origin:origin,'Content-Type':'application/json',
+   'X-SICA-Client':'web',...(auth?{Cookie:auth.cookie,'X-SICA-CSRF':auth.csrf}:{})},body:input?JSON.stringify(input):undefined})
+  return {status:r.status,json:await r.json(),cookie:r.headers.get('set-cookie')}
+ }
+ async function signIn(username) {
+  const r=await call('login',null,{username,password})
+  assert.equal(r.status,200)
+  return {cookie:r.cookie.split(';')[0],csrf:r.json.csrf}
+ }
+ const invoke=(auth,command,revision=repository.read().revision,requestId=crypto.randomUUID())=>call('commands',auth,{revision,requestId,command})
+ try {
+  const admin=await signIn('admin')
+  assert.equal((await call('restore',admin,{revision:0,requestId:crypto.randomUUID(),command:{state}})).status,200)
+  const user={id:'sales-recycle',name:'Ventas de prueba',username:'salesrecycle',active:true,role:'Personalizado',permissions:'/clientes/ventas'}
+  assert.equal((await invoke(admin,{type:'users.save',item:user,password})).status,200)
+  const operator=await signIn(user.username)
+  const args={documentId:f.invoice.id,options:f.options,environment:'produccion'}
+  const preview=await call('fiscal/preview',operator,args)
+  assert.equal(preview.status,200,preview.json.error)
+  const revision=repository.read().revision
+  const uncertain=await call('fiscal/operate',operator,{...args,revision,reviewRevision:revision})
+  assert.equal(uncertain.json.state.documents.find(d=>d.id===f.invoice.id).fiscal.state,'incierto')
+  const denied=await invoke(operator,{type:'recycle.document',id:f.invoice.id})
+  assert.equal(denied.status,409,denied.json.error)
+  assert.match(denied.json.error,/ARCA/)
+  const approved=await call('fiscal/operate',operator,{...args,revision:repository.read().revision,action:'consultar'})
+  assert.equal(approved.json.state.documents.find(d=>d.id===f.invoice.id).fiscal.state,'aprobado')
+  assert.equal((await invoke(operator,{type:'recycle.document',id:f.invoice.id})).status,409)
+
+  const removal={type:'recycle.document',id:local.id}
+  const before=repository.read(),key=crypto.randomUUID()
+  const sent=await invoke(operator,removal,before.revision,key)
+  assert.equal(sent.status,200,sent.json.error)
+  const [item]=sent.json.state.recycleBin
+  assert.equal(item.label,local.number)
+  assert.equal(item.operation,undefined)
+  assert.equal(sent.json.state.documents.some(d=>d.id===local.id),false)
+  assert.equal(repository.read().state.entries.some(e=>e.id===originalJournal.id),false)
+  assert.equal((await invoke(operator,removal,before.revision,key)).json.duplicate,true)
+  assert.deepEqual((await call('state',admin)).json.state.recycleBin,[])
+  assert.equal((await invoke(admin,{type:'recycle.restore',id:item.id})).status,400)
+  const restored=await invoke(operator,{type:'recycle.restore',id:item.id})
+  assert.equal(restored.status,200,restored.json.error)
+  assert.deepEqual(repository.read().state.entries.find(e=>e.id===originalJournal.id),originalJournal)
+  assert.equal((await invoke(operator,{type:'recycle.restore',id:item.id})).status,400)
+  repository.verifyAudit()
+ } finally {
+  await new Promise(resolve=>instance.server.close(resolve))
+  await instance.close()
+ }
+})

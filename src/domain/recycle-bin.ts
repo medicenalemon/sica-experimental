@@ -1,5 +1,10 @@
 import { uid } from './constants'
 import { archiveParty } from './engine'
+import {
+ captureDocumentRemoval, captureTransferRemoval, recyclableDocumentKind, recyclableOperationPaths,
+ removeOperation, restoreOperation, transferPair,
+} from './recycle-operations'
+import type { OperationSnapshot, RecyclableOperation } from './recycle-operations'
 import { canAccess, requireAdmin } from './permissions'
 import type { Cheque, Session, Side, State } from './types'
 
@@ -15,14 +20,16 @@ interface Removal {
 
 export type RecycleEntry = Removal & (
  { kind: Side; partyId: string } |
- { kind: 'cheque'; cheque: Cheque }
+ { kind: 'cheque'; cheque: Cheque } |
+ { kind: RecyclableOperation; operation?: OperationSnapshot }
 )
 
 const partyPath = (side: Side) => side === 'cliente' ? '/clientes/alta' : '/proveedores/alta'
 
 export function canRestoreRecycleEntry(entry: RecycleEntry, actor: Session | null) {
  if (!actor || entry.userId !== actor.userId) return false
- return entry.kind === 'cheque' ? actor.role === 'Administrador General' : canAccess(actor, partyPath(entry.kind))
+ if (entry.kind === 'cheque') return actor.role === 'Administrador General'
+ return canAccess(actor, entry.kind === 'cliente' || entry.kind === 'proveedor' ? partyPath(entry.kind) : recyclableOperationPaths[entry.kind])
 }
 
 export function recycleEntryExpiresAt(entry: RecycleEntry) {
@@ -67,6 +74,25 @@ export function recycleCheque(state: State, actor: Session, id: string, now = Da
  return cheque.number
 }
 
+export function recycleDocument(state: State, actor: Session, id: string, now = Date.now()) {
+ const document = state.documents.find(d => d.id === id)
+ const kind = document && recyclableDocumentKind(document)
+ if (!document || !kind || !canAccess(actor, recyclableOperationPaths[kind])) throw new Error('El comprobante no está disponible para enviar a la papelera.')
+ const operation = structuredClone(captureDocumentRemoval(state, document))
+ removeOperation(state, operation)
+ ;(state.recycleBin ??= []).push({ id: uid(), userId: actor.userId, deletedAt: now, label: document.number, kind, operation })
+ return document.number
+}
+
+export function recycleTransfer(state: State, actor: Session, id: string, now = Date.now()) {
+ if (!canAccess(actor, recyclableOperationPaths.transferencia)) throw new Error('Tu perfil no permite dar de baja transferencias.')
+ const operation = structuredClone(captureTransferRemoval(state, id))
+ const label = operation.moves[0].reason
+ removeOperation(state, operation)
+ ;(state.recycleBin ??= []).push({ id: uid(), userId: actor.userId, deletedAt: now, label, kind: 'transferencia', operation })
+ return label
+}
+
 export function restoreRecycleEntry(state: State, actor: Session, id: string, now = Date.now()) {
  const entry = state.recycleBin?.find(item => item.id === id)
  if (!entry || !canRestoreRecycleEntry(entry, actor) || recycleEntryExpiresAt(entry) <= now) {
@@ -79,10 +105,13 @@ export function restoreRecycleEntry(state: State, actor: Session, id: string, no
   }
   if (chequeIsApplied(state, cheque)) throw new Error('El cheque está vinculado a una operación.')
   state.cheques.push(structuredClone(cheque))
- } else {
+ } else if (entry.kind === 'cliente' || entry.kind === 'proveedor') {
   const party = state.parties.find(item => item.id === entry.partyId && item.side === entry.kind)
   if (!party?.archived) throw new Error('La contraparte ya no está dada de baja.')
   delete party.archived
+ } else {
+  if (!('operation' in entry) || !entry.operation) throw new Error('La operación conservada no está disponible.')
+  restoreOperation(state, entry.operation)
  }
  state.recycleBin = state.recycleBin!.filter(item => item.id !== entry.id)
  return entry.label
@@ -111,12 +140,35 @@ export function validateRecycleBin(state: State) {
     throw new Error('La papelera contiene un cheque inválido o aplicado.')
    }
    recordId = cheque.id
-  } else {
-   if (!['cliente', 'proveedor'].includes(entry.kind) ||
-    !state.parties.some(party => party.id === entry.partyId && party.side === entry.kind && party.archived)) {
+  } else if ('partyId' in entry && (entry.kind === 'cliente' || entry.kind === 'proveedor')) {
+   if (!state.parties.some(party => party.id === entry.partyId && party.side === entry.kind && party.archived)) {
     throw new Error('La papelera contiene una contraparte que no está dada de baja.')
    }
    recordId = entry.partyId
+  } else {
+   if (!('operation' in entry) || !Object.hasOwn(recyclableOperationPaths, entry.kind)) throw new Error('El tipo de operación en la papelera es inválido.')
+   const op = entry.operation
+   if (!op || typeof op.originId !== 'string' || !op.originId ||
+    ![op.documents, op.entries, op.moves, op.commissions, op.chequeChanges].every(Array.isArray) ||
+    !op.entries.length || op.entries.some(journal => !journal || !journal.id || !Array.isArray(journal.lines)) ||
+    op.documents.some(document => !document || !document.id) || op.moves.some(move => !move || !move.id) ||
+    op.commissions.some(commission => !commission || !commission.id) ||
+    op.chequeChanges.some(change => !change?.before?.id || change.before.id !== change.after?.id)) {
+    throw new Error('La papelera contiene una operación inválida.')
+   }
+   const origin = op.documents[0]
+   const ids = new Set([op.originId, ...op.documents.map(document => document.id)])
+   if (entry.kind === 'transferencia'
+     ? op.documents.length || op.commissions.length || op.chequeChanges.length || op.entries.length !== 1 || !transferPair(op.moves)
+     : !origin || origin.id !== op.originId || recyclableDocumentKind(origin) !== entry.kind || origin.number !== entry.label ||
+       op.documents.slice(1).some(document => !op.commissions.some(c => c.name === document.number && c.receiptId === origin.id))) {
+    throw new Error('La papelera contiene una operación que no coincide con su origen.')
+   }
+   if (state.documents.some(document => ids.has(document.id)) ||
+    op.entries.some(journal => !ids.has(journal.documentId)) || op.moves.some(move => !ids.has(move.documentId))) {
+    throw new Error('La operación de la papelera tiene vínculos inválidos.')
+   }
+   recordId = op.originId
   }
   const key = entry.kind + ':' + recordId
   if (records.has(key)) throw new Error('La papelera contiene un registro duplicado.')
