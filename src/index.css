@@ -1927,7 +1927,7 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 @media (max-width:768px) { .imports-hub { padding-inline:16px; } }
 .catalog-thumbnail { display:block; width:44px; height:44px; object-fit:contain; border-radius:5px; }
 .section-search { display:flex; align-items:center; gap:8px; position:relative; padding:0 8px; border:1px solid #cbd5e1; border-radius:9px; background:#fff; color:#475569; }
-.section-search input { width:clamp(110px,14vw,220px); border:0; background:transparent; }
+.section-search input { width:clamp(110px,14vw,220px); min-height:36px; border:0; background:transparent; }
 .section-search-results { position:absolute; inset:calc(100% + 6px) 0 auto auto; min-width:min(280px,86vw); display:grid; z-index:15; background:white; border:1px solid #cbd5e1; border-radius:9px; box-shadow:0 8px 24px #0f172a26; }
 .section-search-results a,.section-search-results p { display:block; margin:0; padding:9px 13px; color:#172554; overflow-wrap:anywhere; }
 .section-search-results a:hover,.section-search-results a:focus-visible { background:#eff6ff; }
