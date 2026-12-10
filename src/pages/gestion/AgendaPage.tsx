@@ -1,3 +1,4 @@
+import DateInput from '@/components/shared/DateInput'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -99,8 +100,8 @@ export default function AgendaPage() {
         <Field label="Prioridad"><select value={priority} onChange={event => setPriority(event.target.value)}>
           <option value="">Todas</option>{agendaPriorities.map(value => <option key={value}>{value}</option>)}
         </select></Field>
-        <Field label="Vence desde"><input type="date" value={from} onChange={event => setFrom(event.target.value)} /></Field>
-        <Field label="Vence hasta"><input type="date" value={through} onChange={event => setThrough(event.target.value)} /></Field>
+        <Field label="Vence desde"><DateInput value={from} onChange={event => setFrom(event.target.value)} /></Field>
+        <Field label="Vence hasta"><DateInput value={through} onChange={event => setThrough(event.target.value)} /></Field>
       </div>
       {visible.length ? <ul className="agenda-list">{visible.map(task => {
         const status = agendaStatus(task, day, time)
@@ -132,7 +133,7 @@ export default function AgendaPage() {
         <div className="form-grid">
           <Field label="Nombre de la tarea"><input name="name" required maxLength={120} defaultValue={editor.defaults.name} /></Field>
           <Field label="Título"><input name="title" maxLength={120} defaultValue={editor.defaults.title} /></Field>
-          <Field label="Fecha límite"><input name="date" type="date" required defaultValue={editor.defaults.date} /></Field>
+          <Field label="Fecha límite"><DateInput name="date" required defaultValue={editor.defaults.date} /></Field>
           <Field label="Hora límite"><input name="time" type="time" required defaultValue={editor.defaults.time} /></Field>
           <Field label="Prioridad"><select name="priority" defaultValue={editor.defaults.priority}>{agendaPriorities.map(value => <option key={value}>{value}</option>)}</select></Field>
           <Field label="Color"><input name="color" type="color" defaultValue={editor.defaults.color} /></Field>

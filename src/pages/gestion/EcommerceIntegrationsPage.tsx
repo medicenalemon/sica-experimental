@@ -1,3 +1,4 @@
+import {dateTimeLabel} from '@/domain/constants'
 import { useEffect,useState } from 'react'
 import type { FormEvent } from 'react'
 import { Page, Panel, Field, DataTable, Hint, Modal } from '@/components/gestion/UI'
@@ -7,7 +8,6 @@ import type {Marketplace,MarketplaceSync} from '@/domain/ecommerce'
 import type { Master } from '@/domain/types'
 import { useStore } from '@/state/context'
 
-const syncDate=new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Tucuman'})
 
 export default function EcommerceIntegrationsPage() {
  const { data, busy, companyId, mode, notify, session, transact, marketplaceStatus, syncMarketplaces, reload } = useStore()
@@ -69,7 +69,7 @@ export default function EcommerceIntegrationsPage() {
   {connectionError&&<Hint>{connectionError}</Hint>}
   {platform!=='Otra'&&!platformSync?.configured&&!connectionError&&<Hint>La sincronización queda disponible al configurar la cuenta de la tienda en el servidor.</Hint>}
   {platformSync?.last&&<Panel title="Última sincronización">
-   <p>{syncDate.format(new Date(platformSync.last.at))} · {platformSync.last.imported} pedidos incorporados · {platformSync.last.cancelled} cancelados</p>
+   <p>{dateTimeLabel(platformSync.last.at)} · {platformSync.last.imported} pedidos incorporados · {platformSync.last.cancelled} cancelados</p>
    {platformSync.last.issues.length>0&&<ul>{platformSync.last.issues.map((issue,index)=><li key={index}>{issue}</li>)}</ul>}
   </Panel>}
   <DataTable title={platform} rows={rows} columns={[{key:'sku',label:'SKU local'},{key:'detail',label:'Artículo'},{key:'externalSku',label:'SKU externo'},

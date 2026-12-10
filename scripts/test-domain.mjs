@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { test, after } from 'node:test'
 if(!globalThis.crypto)globalThis.crypto=webcrypto
 const dir=mkdtempSync(join(tmpdir(),'sica-domain-'))
-for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','files','account-statements','contact-drafts','recycle-bin','recycle-operations','document-numbering','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','invoice-template','commands','auth','modules']) {
+for(const name of ['receipt-print','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','product-sku','files','account-statements','contact-drafts','recycle-bin','recycle-operations','document-numbering','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','invoice-template','commands','auth','modules']) {
  const source=readFileSync(resolve(`src/domain/${name}.ts`),'utf8')
  writeFileSync(join(dir,`${name}.js`),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)
 }
@@ -96,6 +96,39 @@ function fixture(){const s=initialState();loadTextileDemo(s);return s}
 function input(s,kind='factura',overrides={}){const p=s.parties.find(p=>p.side==='cliente'),product=s.products.find(p=>p.sku==='REM-M-NEG');return {kind,side:'cliente',letter:'A',date:today(),due:today(),branchId:'central',partyId:p.id,lines:[{productId:product.id,description:product.name,quantity:2,unit:'Unidad',price:10000,tax:'21',discount:0}],payments:[],perceptions:0,sourceId:'',allocations:[],observations:'Prueba',responsible:'Administrador',costCenter:'',depositId:'principal',official:false,valued:true,seller:p.seller,priceList:'general',...overrides}}
 const post=(s,kind='factura',overrides={})=>engine.createDocument(s,input(s,kind,overrides),'Administrador General')
 function balanced(s){for(const e of s.entries)assert.equal(e.lines.reduce((n,l)=>n+l.debit-l.credit,0),0)}
+test('product SKU formats coexist and validate generated components',()=>{
+ const {composeSku}=require(join(dir,'product-sku.js'))
+ const s=fixture()
+ const template={...s.products[0],parent:''}
+ s.settings.skuMode='Numérico'
+ engine.saveProduct(s,{...template,name:'Código alfabético',id:uid(),sku:'ABC',skuType:'Alfabético'})
+ engine.saveProduct(s,{...template,name:'Código con ceros',id:uid(),sku:'00123',skuType:'Numérico'})
+ const parts={skuMother:'Rémera',skuChild:'azul oscuro',skuGrandchild:'S'}
+ const sku=composeSku(parts.skuMother,parts.skuChild,parts.skuGrandchild)
+ assert.equal(sku,'REMERA-AZUL-OSCURO-S')
+ engine.saveProduct(s,{...template,...parts,id:uid(),sku,skuType:'Madre-Hijo-Nieto'})
+ assert.throws(()=>engine.saveProduct(s,{...template,...parts,id:uid(),sku:'FALSIFICADO',skuType:'Madre-Hijo-Nieto'}),/Madre, Hijo y Nieto/)
+ assert.throws(()=>engine.saveProduct(s,{...template,id:uid(),sku:'XZ-01',skuType:'Alfanumérico'}),/letras y números/)
+ engine.saveProduct(s,{...template,name:'Código anterior'})
+ assert.ok(s.products.some(item=>item.sku==='00123'))
+ validateState(s)
+})
+
+test('calendar imports accept day first and normalize mixed formats in grouped orders',()=>{
+ const {dateLabel,parseCalendarDate,dateTimeLabel}=require(join(dir,'constants.js'))
+ const {parseStatementRows}=require(join(dir,'bank-reconciliation.js'))
+ assert.equal(parseCalendarDate('29/02/2024'),'2024-02-29')
+ assert.equal(parseCalendarDate('29/02/2026'),'')
+ assert.equal(dateTimeLabel('2026-12-10T01:05:00Z').slice(0,10),'09/12/2026')
+ const s=fixture(),spec=importSpecs.find(item=>item.id==='pedidos')
+ const row={__row:'2',Referencia:'PEDIDO-FECHA',Codigo:'CLI-00001',SKU:'REM-M-NEG',Cantidad:'1',Precio:'100',Fecha:dateLabel(today()),Sucursal:'Casa Central'}
+ const result=processImport(s,spec,[row,{...row,__row:'3',SKU:'PANT-42-AZ',Fecha:today()}],'Administrador General',true)
+ assert.equal(result.errors.length,0)
+ assert.equal(s.documents[0].date,today())
+ assert.equal(s.documents[0].lines.length,2)
+ assert.equal(parseStatementRows([{Fecha:'02/12/2026',Referencia:'A',Descripcion:'Ingreso',Importe:'1'}]).lines[0].date,'2026-12-02')
+})
+
 test('CUIT validates checksum and rejects malformed values',()=>{assert.ok(engine.validCuit('20-12345678-6'));assert.ok(engine.validCuit('30712345671'));assert.ok(!engine.validCuit('20123456789'));assert.ok(!engine.validCuit('00000000000'))})
 test('A adds per-line IVA, B extracts contained IVA, C and X do not discriminate',()=>{const l={price:10000,quantity:2,discount:0,tax:'21'};assert.deepEqual(engine.lineTotals(l,'A'),{net:20000,vat:4200,total:24200});assert.deepEqual(engine.lineTotals({...l,price:12100},'B'),{net:20000,vat:4200,total:24200});assert.equal(engine.lineTotals(l,'C').vat,0);assert.equal(engine.lineTotals(l,'X').vat,0)})
 test('mixed VAT rates and discounts reconcile to cents',()=>{const ls=[{price:10500,quantity:1,discount:0,tax:'10.5'},{price:10000,quantity:1,discount:10,tax:'27'}];const t=engine.totals(ls,'A',123);assert.equal(t.net+t.vat+t.perceptions,t.total);assert.equal(t.total,23156)})

@@ -1,3 +1,4 @@
+import DateInput from '@/components/shared/DateInput'
 import { useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { useStore } from '@/state/context'
@@ -19,7 +20,7 @@ export default function StockTransfersPage() {
  return <Page title="Traslados entre depósitos" subtitle="Salida y entrada de mercadería vinculadas en un único registro." actions={!draft&&<button className="button" onClick={open}><Plus size={16}/>Nuevo traslado</button>}>
   <Hint>El traslado interno descuenta del origen y agrega al destino al guardar. Conserva el stock total de la empresa. Registrá la fecha en que la mercadería ya está recibida; este circuito no administra entregas en tránsito.</Hint>
   {draft&&<Panel title="Registrar traslado interno"><form onSubmit={submit}><div className="form-grid three">
-   <Field label="Fecha del traslado *"><input type="date" required min={data.settings.exerciseStart} max={data.settings.exerciseEnd} value={draft.date} onChange={e=>setDraft({...draft,date:e.target.value})}/></Field>
+   <Field label="Fecha del traslado *"><DateInput required min={data.settings.exerciseStart} max={data.settings.exerciseEnd} value={draft.date} onChange={e=>setDraft({...draft,date:e.target.value})}/></Field>
    <Field label="Depósito de origen *"><select required value={draft.fromId} onChange={e=>setDraft({...draft,fromId:e.target.value,toId:e.target.value===draft.toId?'':draft.toId})}><option value="">Seleccionar…</option>{activeDeposits.map(d=><option key={d.id} value={d.id}>{d.name} · {data.masters.branches.find(b=>b.id===d.branchId)?.name}</option>)}</select></Field>
    <Field label="Depósito de destino *"><select required value={draft.toId} onChange={e=>setDraft({...draft,toId:e.target.value})}><option value="">Seleccionar…</option>{activeDeposits.filter(d=>d.id!==draft.fromId).map(d=><option key={d.id} value={d.id}>{d.name} · {data.masters.branches.find(b=>b.id===d.branchId)?.name}</option>)}</select></Field>
    <Field label="Motivo *"><input required maxLength={1000} value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value})}/></Field>

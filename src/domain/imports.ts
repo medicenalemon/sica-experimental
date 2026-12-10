@@ -1,13 +1,13 @@
 import type { State, Role, Party, Product, Kind, Side, Line } from './types'
 import { saveParty, saveProduct, adjustStock, createDocument, saveMaster } from './engine'
-import { uid, cents, today, taxRates, units } from './constants'
+import { uid, cents, today, taxRates, units, parseCalendarDate } from './constants'
 import { requireAdmin } from './permissions'
 import { httpsUrl } from './ecommerce'
 
 export interface ImportSpec { id:string;name:string;required:string[];optional:string[];admin?:boolean }
 export const importSpecs: ImportSpec[]=[
- {id:'clientes',name:'Clientes',required:['Razon Social','Codigo','Condicion IVA','CUIT','Domicilio','Provincia','Vendedor','Comision'],optional:['Telefono','Mail','Condicion Pago','Lista Precios','Descuento','Forma Pago','Transporte']},
- {id:'proveedores',name:'Proveedores',required:['Codigo','Razon Social','Condicion IVA'],optional:['CUIT','Rubro','Domicilio','Provincia','Telefono','Mail','Condicion Pago','Forma Pago','Transporte']},
+ {id:'clientes',name:'ABM Clientes',required:['Razon Social','Codigo','Condicion IVA','CUIT','Domicilio','Provincia','Vendedor','Comision'],optional:['Telefono','Mail','Condicion Pago','Lista Precios','Descuento','Forma Pago','Transporte']},
+ {id:'proveedores',name:'ABM Proveedores',required:['Codigo','Razon Social','Condicion IVA'],optional:['CUIT','Rubro','Domicilio','Provincia','Telefono','Mail','Condicion Pago','Forma Pago','Transporte']},
  {id:'productos',name:'Artículos / SKU',required:['SKU','Descripcion','IVA'],optional:['Tipo','Rubro','Subrubro','Codigo de barras','Stock Minimo','Stock Real','Proveedor','Acepta Stock Negativo','Marca','Modelo','Utiliza variantes','Unidad','Precio','Costo','Deposito','Padre']},
  {id:'variantes',name:'Variantes',required:['SKU','Atributo','Valor'],optional:['Nombre']},
  {id:'stock',name:'Stock',required:['SKU','Deposito','Stock Real'],optional:['Motivo'],admin:true},
@@ -51,6 +51,11 @@ function boolean(value:string){if(!value)return false;if(['si','sí','true','1']
 function applyRows(s:State,spec:ImportSpec,rows:Record<string,string>[],role:Role) {
  if(spec.admin)requireAdmin(role)
  rows.forEach(r=>checkRequired(spec,r))
+ if(spec.required.includes('Fecha'))rows=rows.map(row=>{
+  const date=parseCalendarDate(row.Fecha)
+  if(!date)throw new Error('Fecha: ingresá una fecha válida en formato dd/mm/aaaa.')
+  return {...row,Fecha:date}
+ })
  const r=rows[0]
  if(['pedidos','ordenes','compras','pagos','saldos-clientes','saldos-proveedores'].includes(spec.id)) {
   if(s.documents.some(d=>d.observations.includes(`[Importación:${r.Referencia}]`)))throw new Error('La referencia ya fue importada. Se evitó duplicar el movimiento.')

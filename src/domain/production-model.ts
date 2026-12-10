@@ -1,7 +1,7 @@
 import {withinSingleExercise} from './exercise-calendar'
 import type { State, Master } from './types'
 import {productionMicros,operationCalendar,centerProductionShifts,shiftDailyHours,withinProductionShift} from './production-schedule'
-import { today } from './constants'
+import { today, parseCalendarDate } from './constants'
 
 export function routeSteps(value:unknown):string[] {
  if(typeof value!=='string')throw new Error('Definí la secuencia de operaciones de la ruta.')
@@ -35,8 +35,8 @@ export function validProductionDate(value:unknown):value is string {
  return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value))&&new Date(`${value}T12:00:00Z`).toISOString().slice(0,10)===value
 }
 export function nonWorkingDates(value:unknown):string[] {
- const dates=String(value??'').split(',').map(s=>s.trim()).filter(Boolean)
- if(dates.length>1000||dates.some(d=>!validProductionDate(d))||new Set(dates).size!==dates.length)throw new Error('Fechas no laborables: indicá fechas únicas AAAA-MM-DD separadas por coma.')
+ const dates=String(value??'').split(',').map(s=>s.trim()).filter(Boolean).map(parseCalendarDate)
+ if(dates.length>1000||dates.some(d=>!d)||new Set(dates).size!==dates.length)throw new Error('Fechas no laborables: indicá fechas únicas dd/mm/aaaa separadas por coma.')
  return dates
 }
 export function validateProductionMaster(state:State,key:string,item:Master) {

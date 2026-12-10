@@ -4,6 +4,7 @@ import type { Command } from '@/domain/commands'
 import type { State, Session } from '@/domain/types'
 import type {StatementDeliveryInput,StatementDeliveryResult,StatementDeliveryStatus} from '@/domain/statement-delivery'
 import type {Marketplace,MarketplaceSync} from '@/domain/ecommerce'
+import type {RecycleEntryDetails} from '@/domain/recycle-bin'
 export interface CompanyChoice {id:string;label:string}
 export interface ActiveSession {id:string;userId:string;name:string;username:string;role:string;terminal:string;created:string|null;lastSeen:string|null;expires:string;current:boolean}
 export interface StoreValue {
@@ -24,6 +25,7 @@ export interface StoreValue {
   sendStatement:(input:StatementDeliveryInput)=>Promise<StatementDeliveryResult>;
   marketplaceStatus:()=>Promise<Partial<Record<Marketplace,MarketplaceSync>>>;
   syncMarketplaces:()=>Promise<Partial<Record<Marketplace,MarketplaceSync>>>;
+  readRecycleEntry:(id:string)=>Promise<RecycleEntryDetails>;
 }
 export const Context = createContext<StoreValue | null>(null)
 export function useStore() { const value=useContext(Context); if(!value) throw new Error('Falta el proveedor SICA.'); return value }

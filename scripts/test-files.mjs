@@ -49,6 +49,15 @@ test('customer XLSX preserves all eight marked headers and maps them back to imp
  assert.equal(book.headers.filter(header=>header.startsWith('(O) ')).length,8)
  assert.deepEqual(normalizeImportHeaders(spec,book.headers),[...spec.required,...spec.optional])
 })
+test('report XLSX uses day-first formatting for real Excel dates',async()=>{
+ const {default:ExcelJS}=await import('exceljs')
+ const bytes=await buildXlsx([{Fecha:'2026-12-09',SKU:'2026-12-09'}])
+ const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(bytes.buffer)
+ const sheet=workbook.worksheets[0]
+ assert.equal(sheet.getCell('A2').numFmt,'dd/mm/yyyy')
+ assert.equal(sheet.getCell('A2').value.toISOString(),'2026-12-09T00:00:00.000Z')
+ assert.equal(sheet.getCell('B2').value,'2026-12-09')
+})
 test('XLSX reader rejects formulas and duplicate headers',async()=>{const {default:ExcelJS}=await import('exceljs');const b=new ExcelJS.Workbook(),sheet=b.addWorksheet('SICA');sheet.addRow(['SKU','Precio']);sheet.addRow(['REM',{formula:'1+1',result:2}]);const bytes=await b.xlsx.writeBuffer();await assert.rejects(()=>readXlsx({size:bytes.length,arrayBuffer:async()=>bytes}),/fórmulas/);sheet.getCell('B1').value='SKU';const duplicate=await b.xlsx.writeBuffer();await assert.rejects(()=>readXlsx({size:duplicate.length,arrayBuffer:async()=>duplicate}),/únicos/)})
 test('PDF report produces a paginated PDF with the internal-use legend',async()=>{const rows=Array.from({length:100},(_,i)=>({Fecha:'07/10/2026',Comprobante:`INT-FC-A-00001-${String(i).padStart(8,'0')}`,Contraparte:'Cliente mayorista de prueba',Total:'$ 36.300,00',Observaciones:'Registro de prueba, pendiente de autorización fiscal.'}));const doc=await buildPdf('Cuenta corriente',rows);const bytes=doc.output('arraybuffer');assert.equal(new TextDecoder().decode(bytes.slice(0,5)),'%PDF-');assert.ok(doc.getNumberOfPages()>1);assert.ok(doc.output().includes('Sin autorizaci'))})
 

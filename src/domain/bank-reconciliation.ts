@@ -1,6 +1,6 @@
 import {withinExerciseHistory,withinSingleExercise} from './exercise-calendar'
 import type { State, Session, BankStatement, BankStatementInput } from './types'
-import { uid } from './constants'
+import { uid, parseCalendarDate } from './constants'
 import { canAccess } from './permissions'
 
 const path='/finanzas/bancos/extractos'
@@ -127,8 +127,8 @@ export function parseStatementRows(rows:Record<string,string>[]) {
   const raw=String(row.Importe??'').trim()
   if(!/^[+-]?\d+(?:[.,]\d{1,2})?$/.test(raw))throw new Error('Importe ARS con signo: sin separadores de miles, hasta dos decimales.')
   const match=raw.match(/^([+-]?)(\d+)(?:[.,](\d{1,2}))?$/)!,cents=(Number(match[2])*100+Number((match[3]||'').padEnd(2,'0')))*(match[1]==='-'?-1:1)
-  const date=String(row.Fecha??'').trim(),reference=String(row.Referencia??'').trim(),description=String(row.Descripcion??'').trim()
-  if(!day(date)||!reference||reference.length>120||!description||description.length>500||!amount(cents)||!cents)throw new Error('Revisá fecha AAAA-MM-DD, referencia, descripción e importe distinto de cero.')
+  const date=parseCalendarDate(String(row.Fecha??'')),reference=String(row.Referencia??'').trim(),description=String(row.Descripcion??'').trim()
+  if(!date||!reference||reference.length>120||!description||description.length>500||!amount(cents)||!cents)throw new Error('Revisá fecha dd/mm/aaaa, referencia, descripción e importe distinto de cero.')
   lines.push({date,reference,description,amount:cents})
  }catch(error){errors.push({row:Number(row.__row)||i+2,message:error instanceof Error?error.message:'Fila inválida.'})}
  return {lines,errors}

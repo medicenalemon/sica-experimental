@@ -6,7 +6,7 @@ import {
 } from './recycle-operations'
 import type { OperationSnapshot, RecyclableOperation } from './recycle-operations'
 import { canAccess, requireAdmin } from './permissions'
-import type { Cheque, Session, Side, State } from './types'
+import type { Cheque, Party, Session, Side, State } from './types'
 
 export const recycleBinPath = '/herramientas/papelera'
 export const recycleRetention = 7 * 24 * 60 * 60 * 1000
@@ -38,6 +38,22 @@ export function recycleEntryExpiresAt(entry: RecycleEntry) {
 
 export function activeRecycleEntries(state: State, actor: Session | null, now = Date.now()) {
  return (state.recycleBin ?? []).filter(entry => canRestoreRecycleEntry(entry, actor) && recycleEntryExpiresAt(entry) > now)
+}
+
+export interface RecycleEntryDetails {
+ entry: RecycleEntry
+ party?: Party
+}
+
+export function recycleEntryDetails(state:State,actor:Session|null,id:string,now=Date.now()):RecycleEntryDetails|null {
+ const entry=state.recycleBin?.find(item=>item.id===id)
+ if(!entry||!canRestoreRecycleEntry(entry,actor)||recycleEntryExpiresAt(entry)<=now)return null
+ if('partyId' in entry){
+  const party=state.parties.find(item=>item.id===entry.partyId&&item.side===entry.kind&&item.archived)
+  return party?{entry,party}:null
+ }
+ if('cheque' in entry)return {entry}
+ return entry.operation?{entry}:null
 }
 
 export function expiredRecycleEntriesForUser(state: State, actor: Session | null, now = Date.now()) {

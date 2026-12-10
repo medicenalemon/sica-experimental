@@ -1,3 +1,4 @@
+import {recycleEntryDetails} from '@/domain/recycle-bin'
 import {assertReceiptSnapshotContinuity} from '@/domain/receipt-print'
 import {previewTaxCertificate as localTaxCertificatePreview} from '@/domain/tax-certificates'
 import {buildFiscalRequest} from '@/domain/fiscal'
@@ -130,11 +131,17 @@ export function StoreProvider({children}:{children:ReactNode}) {
   if(mode!=='server')throw new Error('La sincronización requiere el servidor.')
   return api<Partial<Record<import('@/domain/ecommerce').Marketplace,import('@/domain/ecommerce').MarketplaceSync>>>('marketplace/sync',{})
  }
+ async function readRecycleEntry(id:string){
+  if(mode==='server')return api<import('@/domain/recycle-bin').RecycleEntryDetails>(`recycle-bin/${encodeURIComponent(id)}`)
+  const details=recycleEntryDetails(dataRef.current,session,id)
+  if(!details)throw new Error('El elemento ya no está disponible en la papelera.')
+  return details
+ }
  async function activeSessions(){if(mode!=='server')throw new Error('La gestión de sesiones requiere el modo compartido.');return api<import('./context').ActiveSession[]>('sessions')}
  async function exportBackup(){return mode==='server'?api<State>('backup'):structuredClone(dataRef.current)}
  async function cloudBackup(){await api('server-backup',{});notify('Respaldo completo guardado en Supabase.')}
  async function recoveries(){return api<{id:number;revision:number;created:string;name:string;documents:number}[]>('recovery')}
  async function recoveryCopy(id:number){return api<State>(`recovery/${id}`)}
  function localCopy(){const raw=localStorage.getItem(STORAGE);if(!raw)throw new Error('No hay una base local para migrar.');const value=JSON.parse(raw);validateState(value);return value}
- return <Context.Provider value={{companies,companyId,selectCompany,data,currentData:()=>dataRef.current,session,branch,setBranch,error,notice,notify,transact,login,activeSessions,logout,restore,mode,ready,busy,revision,reload,exportBackup,cloudBackup:mode==='server'&&remoteBase?cloudBackup:null,localCopy,recoveries,recoveryCopy,previewTaxCertificate,previewVatSales,previewFiscal,operateFiscal,fiscalConnection,statementDeliveryStatus,sendStatement,marketplaceStatus,syncMarketplaces}}>{children}</Context.Provider>
+ return <Context.Provider value={{companies,companyId,selectCompany,data,currentData:()=>dataRef.current,session,branch,setBranch,error,notice,notify,transact,login,activeSessions,logout,restore,mode,ready,busy,revision,reload,exportBackup,cloudBackup:mode==='server'&&remoteBase?cloudBackup:null,localCopy,recoveries,recoveryCopy,previewTaxCertificate,previewVatSales,previewFiscal,operateFiscal,fiscalConnection,statementDeliveryStatus,sendStatement,marketplaceStatus,syncMarketplaces,readRecycleEntry}}>{children}</Context.Provider>
 }

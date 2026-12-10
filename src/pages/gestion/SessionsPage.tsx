@@ -1,8 +1,9 @@
+import {dateTimeLabel} from '@/domain/constants'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {useStore,type ActiveSession} from '@/state/context'
 import {Page,Panel,DataTable,Field,Hint,Modal,Metric} from '@/components/gestion/UI'
 
-const date=(value:string|null)=>value?new Date(value).toLocaleString('es-AR',{timeZone:'America/Argentina/Tucuman',hourCycle:'h23'}):'Sin registro anterior'
+const date=(value:string|null)=>value?dateTimeLabel(value):'Sin registro anterior'
 export default function SessionsPage(){
  const {mode,session,activeSessions,transact,busy,notify}=useStore()
  const [rows,setRows]=useState<ActiveSession[]>([]),[loading,setLoading]=useState(mode==='server'),[error,setError]=useState(''),[target,setTarget]=useState<ActiveSession|null>(null),[reason,setReason]=useState('')

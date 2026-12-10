@@ -13,6 +13,7 @@ import {openRepository} from './storage.mjs'
 import {statementDelivery} from './statement-delivery.mjs'
 import {accountStatementMime} from '../.server/domain/account-statements.js'
 import {marketplaceSync} from './marketplace-sync.mjs'
+import {recycleEntryDetails} from '../.server/domain/recycle-bin.js'
 
 const repositoryError=error=>typeof error?.code==='string'&&(/^[0-9A-Z]{5}$/.test(error.code)||['ECONNREFUSED','ECONNRESET','ETIMEDOUT'].includes(error.code))
 
@@ -81,6 +82,14 @@ export async function createApplication(options={}) {
     if(req.method==='POST'&&req.headers['x-sica-csrf']!==auth.csrf)throw new ApiError(403,'La sesión de la operación no coincide.')
     if(req.method==='GET'&&['/api/session','/api/state'].includes(path))return json(res,200,snapshot(repository,{...await repository.publicState(auth.actor),csrf:auth.csrf}))
     if(req.method==='GET'&&path==='/api/sessions')return json(res,200,await repository.activeSessions(token(req,companyId)))
+    const recycleDetail=/^\/api\/recycle-bin\/([\w-]{1,128})$/.exec(path)
+    if(req.method==='GET'&&recycleDetail){
+     const read=()=>repository.read()
+     const {state}=await (repository.backend==='postgres'?read():repository.exclusive(read))
+     const details=recycleEntryDetails(state,auth.actor,recycleDetail[1])
+     if(!details)throw new ApiError(404,'El elemento ya no está disponible en la papelera.')
+     return json(res,200,details)
+    }
     if(req.method==='POST'&&path==='/api/logout'){await repository.logout(token(req,companyId));if(!options.bearerSessions)res.setHeader('Set-Cookie',cookie(companyId,'',0));return json(res,200,{ok:true})}
     if(req.method==='POST'&&['/api/commands','/api/restore'].includes(path)){const payload=await body(req),result=await repository.mutate(token(req,companyId),payload,path==='/api/restore');if(options.dailyCloudBackup)Promise.resolve().then(()=>options.dailyCloudBackup(repository)).catch(()=>console.error('SICA: falló el respaldo diario privado; se reintentará en la próxima escritura.'));return json(res,200,snapshot(repository,{...result,csrf:auth.csrf}))}
     if(req.method==='GET'&&path==='/api/fiscal/status')return json(res,200,fiscal.client.status())
@@ -110,7 +119,7 @@ export async function createApplication(options={}) {
    const decoded=decodeURIComponent(path);if(decoded.split('/').some(p=>p.startsWith('.')))throw new ApiError(404,'Recurso no encontrado.')
    let file=resolve(root,'.'+decoded);if(file!==root&&!file.startsWith(root+sep))throw new ApiError(404,'Recurso no encontrado.')
    try{if(!(await stat(file)).isFile())file=resolve(root,'index.html')}catch{if(extname(decoded))throw new ApiError(404,'Recurso no encontrado.');file=resolve(root,'index.html')}
-   const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.ico':'image/x-icon','.woff2':'font/woff2','.ttf':'font/ttf'}
+   const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.ico':'image/x-icon','.woff2':'font/woff2','.ttf':'font/ttf'}
    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'")
    const bytes=await readFile(file);res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream'});res.end(req.method==='HEAD'?undefined:bytes)
   }catch(error){if(res.headersSent){res.destroy();return}const internal=error?.code?.startsWith('ERR_SQLITE')||error?.code==='ENOENT'||repositoryError(error);json(res,internal?500:error instanceof ApiError?error.status:400,{error:internal?'No se pudo completar la operación en el servidor.':error instanceof TypeError?'Datos de operación inválidos.':error instanceof Error?error.message:'No se pudo completar la operación.'})}

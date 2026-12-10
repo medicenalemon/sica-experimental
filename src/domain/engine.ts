@@ -17,6 +17,7 @@ import {validateTaxRule} from './tax-rules'
 import {validatePerceptionEvidence,withholdingEvidenceIssue,documentTaxIdentity,cardTaxIdentity} from './tax-evidence'
 import {assertStockOutflow} from './stock-transfers'
 import {httpsUrl,validateEcommerceLink} from './ecommerce'
+import {validateProductSku} from './product-sku'
 
 export function validCuit(value: string): boolean {
   const n = value.replace(/[-\s]/g, '')
@@ -113,12 +114,12 @@ export function archiveParty(state: State, id: string, side: Party['side']) {
 }
 
 export function saveProduct(state: State, p: Product) {
+  const previous=state.products.find(x=>x.id===p.id)
   if(!['Producto','Servicio','Bien de uso'].includes(p.kind))throw new Error('Elegí Producto, Servicio o Bien de uso.');
   if (!p.sku.trim() || !p.name.trim()) throw new Error('SKU y descripción son obligatorios.')
   if(p.imageUrl&&(typeof p.imageUrl!=='string'||!httpsUrl(p.imageUrl)))throw new Error('Ingresá una URL HTTPS válida para la imagen.')
   if (state.products.some(x => x.id !== p.id && x.sku.toLowerCase() === p.sku.toLowerCase())) throw new Error('El SKU ya existe.')
-  if (state.settings.skuMode === 'Numérico' && !/^\d+$/.test(p.sku)) throw new Error('El SKU debe ser numérico.')
-  if (state.settings.skuMode === 'Alfabético' && !/^[a-zA-Z]+$/.test(p.sku)) throw new Error('El SKU debe ser alfabético.')
+  validateProductSku(p,state.settings.skuMode,previous)
   positive(p.price, 'Precio', true); positive(p.cost, 'Costo', true); positive(p.minimum, 'Stock mínimo', true)
   if (p.parent) {
     let ancestor = state.products.find(x => x.id === p.parent)
@@ -127,7 +128,6 @@ export function saveProduct(state: State, p: Product) {
     while (ancestor?.parent) { if (ancestor.parent === p.id || ++depth > 2) throw new Error('La jerarquía admite madre, hijo y nieto, sin ciclos.'); ancestor = state.products.find(x => x.id === ancestor?.parent) }
   }
   if (!taxRates.includes(p.tax)) throw new Error('La alícuota de IVA no es válida.')
-  const previous=state.products.find(x=>x.id===p.id)
   if(previous&&(p.sku!==previous.sku||p.kind!=='Producto')&&state.masters.combos.some(c=>String(c.components).split(',').some(part=>part.slice(0,part.lastIndexOf(':')).trim().toLowerCase()===previous.sku.toLowerCase())))throw new Error('El SKU integra un combo. Actualizá sus componentes antes de cambiar el código o convertirlo en servicio.')
   if(previous&&p.kind!==previous.kind&&state.documents.some(d=>d.lines.some(l=>l.productId===p.id)))throw new Error('El artículo conserva su tipo porque integra comprobantes. Registrá otro SKU para un destino distinto.');
   if(previous&&(p.unit!==previous.unit||p.kind!==previous.kind)&&(state.stockMoves.some(m=>m.productId===p.id)||(state.productionPlans||[]).some(plan=>(plan.productId===p.id||plan.materials.some(m=>m.productId===p.id))&&!['Terminada','Cancelada'].includes(String(state.masters.production.find(o=>o.id===plan.orderId)?.status)))))throw new Error('El artículo conserva su tipo y unidad porque tiene movimientos de stock o un plan de producción abierto.')
