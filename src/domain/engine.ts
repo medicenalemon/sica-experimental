@@ -59,6 +59,7 @@ export function outstanding(state: State, doc: Document) {
   return Math.max(0, doc.total - applied - applicationAmount(state,doc.id,'target'))
 }
 export function remainingLines(state: State, source: Document): Line[] {
+  if (source.kind==='pedido'&&source.marketplaceOrder?.cancelled)return []
   return source.lines.map(line => {
     const supplied = state.documents.filter(d => d.sourceId === source.id && d.kind === 'remito').flatMap(d => d.lines).filter(l => l.productId === line.productId).reduce((sum, l) => sum + l.quantity, 0)
     return { ...line, quantity: Math.max(0, line.quantity - supplied) }
@@ -274,7 +275,7 @@ export function createDocument(state: State, input: Omit<Document,'id'|'number'|
     return {...p,cardDue:due.toISOString().slice(0,10)}
   })
   const doc: Document = { ...input, payments:documentPayments, ...t, id, allocations, number: nextDocumentNumber(state,input,branch.point), fiscalStatus: input.letter === 'X' || !invoice ? 'interno' : 'pendiente' }
-  delete doc.taxIdentity;delete doc.receiptSnapshot
+  delete doc.taxIdentity;delete doc.receiptSnapshot;delete doc.marketplaceOrder
   if(receipt&&documentPayments.some(p=>p.method==='Retención')||invoice&&!doc.accountOnly&&doc.perceptions>0)doc.taxIdentity=documentTaxIdentity(state,party.id)
   if(receipt)doc.receiptSnapshot=captureReceiptSnapshot(state,doc)
   if(doc.perceptionEvidence===undefined)delete doc.perceptionEvidence;delete doc.inventoryCostDate;delete doc.inventoryAfterBatchId;Object.assign(doc,inventoryDocumentTiming(state,doc))

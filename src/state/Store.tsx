@@ -120,11 +120,21 @@ export function StoreProvider({children}:{children:ReactNode}) {
   pending.current=true;setBusy(true)
   try{accept(await api<Snapshot>('fiscal/operate',{documentId:id,revision:revisionRef.current,options,action,reviewRevision,environment},true));notify('Estado fiscal actualizado. Revisá el resultado del comprobante.');return true}catch(e){await reload();notify(`Error: ${e instanceof Error?e.message:'No se pudo consultar ARCA.'}`);return false}finally{pending.current=false;setBusy(false)}
  }
+ const statementDeliveryStatus=useCallback(async()=>mode==='server'?api<import('@/domain/statement-delivery').StatementDeliveryStatus>('statement-delivery'):{email:false,whatsapp:false},[])
+ async function sendStatement(input:import('@/domain/statement-delivery').StatementDeliveryInput){
+  if(mode!=='server')throw new Error('El envío automático requiere el servidor.')
+  return api<import('@/domain/statement-delivery').StatementDeliveryResult>('statement-delivery',input)
+ }
+ const marketplaceStatus=useCallback(async()=>mode==='server'?api<Partial<Record<import('@/domain/ecommerce').Marketplace,import('@/domain/ecommerce').MarketplaceSync>>>('marketplace'):{},[])
+ async function syncMarketplaces(){
+  if(mode!=='server')throw new Error('La sincronización requiere el servidor.')
+  return api<Partial<Record<import('@/domain/ecommerce').Marketplace,import('@/domain/ecommerce').MarketplaceSync>>>('marketplace/sync',{})
+ }
  async function activeSessions(){if(mode!=='server')throw new Error('La gestión de sesiones requiere el modo compartido.');return api<import('./context').ActiveSession[]>('sessions')}
  async function exportBackup(){return mode==='server'?api<State>('backup'):structuredClone(dataRef.current)}
  async function cloudBackup(){await api('server-backup',{});notify('Respaldo completo guardado en Supabase.')}
  async function recoveries(){return api<{id:number;revision:number;created:string;name:string;documents:number}[]>('recovery')}
  async function recoveryCopy(id:number){return api<State>(`recovery/${id}`)}
  function localCopy(){const raw=localStorage.getItem(STORAGE);if(!raw)throw new Error('No hay una base local para migrar.');const value=JSON.parse(raw);validateState(value);return value}
- return <Context.Provider value={{companies,companyId,selectCompany,data,currentData:()=>dataRef.current,session,branch,setBranch,error,notice,notify,transact,login,activeSessions,logout,restore,mode,ready,busy,revision,reload,exportBackup,cloudBackup:mode==='server'&&remoteBase?cloudBackup:null,localCopy,recoveries,recoveryCopy,previewTaxCertificate,previewVatSales,previewFiscal,operateFiscal,fiscalConnection}}>{children}</Context.Provider>
+ return <Context.Provider value={{companies,companyId,selectCompany,data,currentData:()=>dataRef.current,session,branch,setBranch,error,notice,notify,transact,login,activeSessions,logout,restore,mode,ready,busy,revision,reload,exportBackup,cloudBackup:mode==='server'&&remoteBase?cloudBackup:null,localCopy,recoveries,recoveryCopy,previewTaxCertificate,previewVatSales,previewFiscal,operateFiscal,fiscalConnection,statementDeliveryStatus,sendStatement,marketplaceStatus,syncMarketplaces}}>{children}</Context.Provider>
 }

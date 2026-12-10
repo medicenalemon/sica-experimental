@@ -1,3 +1,4 @@
+import {registerMarketplaceOrders} from './marketplace-orders.mjs'
 import {projectState} from './public-state.mjs'
 import {assertReceiptSnapshotContinuity} from '../.server/domain/receipt-print.js'
 import {migrateRelationalStore,readRelationalState,assertRelationalStore} from './relational-store.mjs'
@@ -42,7 +43,8 @@ export class Repository {
    CREATE TABLE IF NOT EXISTS requests(company_id TEXT NOT NULL,user_id TEXT NOT NULL,request_id TEXT NOT NULL,command_hash TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(company_id,user_id,request_id));
    CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,company_id TEXT NOT NULL,record TEXT NOT NULL,previous_hash TEXT NOT NULL,hash TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS recovery(id INTEGER PRIMARY KEY AUTOINCREMENT,company_id TEXT NOT NULL,revision INTEGER NOT NULL,state TEXT NOT NULL,created TEXT NOT NULL);
-   CREATE TABLE IF NOT EXISTS login_attempts(key TEXT PRIMARY KEY,count INTEGER NOT NULL,reset INTEGER NOT NULL);${fiscalSchema}`)
+   CREATE TABLE IF NOT EXISTS login_attempts(key TEXT PRIMARY KEY,count INTEGER NOT NULL,reset INTEGER NOT NULL);
+   CREATE TABLE IF NOT EXISTS integration_records(company_id TEXT NOT NULL REFERENCES companies(id),key TEXT NOT NULL,value TEXT NOT NULL,expires INTEGER,PRIMARY KEY(company_id,key));${fiscalSchema}`)
   this.db.exec('BEGIN IMMEDIATE')
   try{
    const columns=new Set(this.db.prepare('PRAGMA table_info(sessions)').all().map(c=>c.name))
@@ -98,6 +100,18 @@ export class Repository {
    this.db.prepare('INSERT INTO requests VALUES(?,?,?,?,?)').run(this.companyId,actor.userId,requestId,commandHash,updated)
    this.db.exec('COMMIT');const fresh=next.masters.users.find(u=>u.id===actor.userId&&u.active),old=current.state.masters.users.find(u=>u.id===actor.userId),signedOut=!fresh||fresh.passwordHash!==old.passwordHash;if(signedOut)this.logout(token);return {...this.publicState(fresh?this.actor(fresh):actor),signedOut}
   }catch(error){if(this.db.isTransaction)this.db.exec('ROLLBACK');throw error}
+ })}
+ syncMarketplaceOrders(platform,shop,orders){return this.exclusive(()=>{
+  this.db.exec('BEGIN IMMEDIATE')
+  try{
+   const {revision,state}=this.read(),result=registerMarketplaceOrders(state,platform,shop,orders)
+   if(result.imported||result.cancelled){
+    validateState(state)
+    this.db.prepare('UPDATE companies SET revision=?,state=? WHERE id=? AND revision=?').run(revision+1,JSON.stringify(state),this.companyId,revision)
+    this.audit({id:crypto.randomUUID(),at:new Date().toISOString(),user:'Integración · '+platform,action:'Sincronizar pedidos',detail:result.imported+' importados, '+result.cancelled+' cancelados',revision:revision+1})
+   }
+   this.db.exec('COMMIT');return result
+  }catch(error){this.db.exec('ROLLBACK');throw error}
  })}
  recoveries(actor,id){if(actor.role!=='Administrador General')throw new ApiError(403,'La recuperación requiere Administrador General.');if(id!==undefined){const row=this.db.prepare('SELECT state FROM recovery WHERE company_id=? AND id=?').get(this.companyId,id);if(!row)throw new ApiError(404,'Copia de recuperación no encontrada.');return JSON.parse(row.state)}return this.db.prepare('SELECT id,revision,created,state FROM recovery WHERE company_id=? ORDER BY id DESC').all(this.companyId).map(r=>{const s=JSON.parse(r.state);return {id:Number(r.id),revision:Number(r.revision),created:r.created,name:s.settings.name,documents:s.documents.length}})}
  assertFiscalState(next){try{assertFiscalSources(this.db,this.companyId,next)}catch(error){throw new ApiError(409,error.message)}}

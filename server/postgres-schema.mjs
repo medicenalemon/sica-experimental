@@ -60,6 +60,8 @@ function relationalSchema(){
  CREATE VIEW rel_treasury_balances AS SELECT company_id,treasury_id,sum(amount) AS amount FROM rel_treasury_moves GROUP BY company_id,treasury_id;`
 }
 const sql=coreSchema+relationalSchema(),checksum=createHash('sha256').update(sql).digest('hex')
+const integrationSql='CREATE TABLE integration_records(company_id text NOT NULL REFERENCES companies(id),key text NOT NULL,value text NOT NULL,expires bigint,PRIMARY KEY(company_id,key));'
+const integrationChecksum=createHash('sha256').update(integrationSql).digest('hex')
 // Bootstrap only an empty project. Keep the exact runtime migration checksum so
 // the Node server can subsequently validate and use this schema without drift.
 export function postgresBootstrapSql(){
@@ -70,6 +72,8 @@ SET LOCAL search_path TO sica,pg_catalog;
 CREATE TABLE sica_migrations(version integer PRIMARY KEY,checksum text NOT NULL,applied_at timestamptz NOT NULL DEFAULT now());
 ${sql}
 INSERT INTO sica_migrations(version,checksum) VALUES(1,'${checksum}');
+${integrationSql}
+INSERT INTO sica_migrations(version,checksum) VALUES(2,'${integrationChecksum}');
 ${postgresHardeningSql}
 `
 }
@@ -79,8 +83,10 @@ export async function migratePostgres(client){
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('sica:schema',0))")
   await client.query('CREATE SCHEMA IF NOT EXISTS sica; SET LOCAL search_path TO sica,pg_catalog; CREATE TABLE IF NOT EXISTS sica_migrations(version integer PRIMARY KEY,checksum text NOT NULL,applied_at timestamptz NOT NULL DEFAULT now())')
   const versions=(await client.query('SELECT version,checksum FROM sica_migrations ORDER BY version')).rows
-  if(versions.length&&!(versions.length===1&&versions[0].version===1&&versions[0].checksum===checksum))throw new Error('Versión o checksum del esquema PostgreSQL incompatible.')
+  const known=[checksum,integrationChecksum]
+  if(versions.some((migration,index)=>migration.version!==index+1||migration.checksum!==known[index]))throw new Error('Versión o checksum del esquema PostgreSQL incompatible.')
   if(!versions.length){await client.query(sql);await client.query('INSERT INTO sica_migrations(version,checksum) VALUES(1,$1)',[checksum])}
+  if(versions.length<2){await client.query(integrationSql);await client.query('INSERT INTO sica_migrations(version,checksum) VALUES(2,$1)',[integrationChecksum])}
   await assertPostgresSchema(client)
   await hardenPostgresSchema(client)
   await client.query('COMMIT')

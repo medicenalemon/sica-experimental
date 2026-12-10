@@ -6,7 +6,7 @@ import { httpsUrl } from './ecommerce'
 
 export interface ImportSpec { id:string;name:string;required:string[];optional:string[];admin?:boolean }
 export const importSpecs: ImportSpec[]=[
- {id:'clientes',name:'Clientes',required:['Codigo','Razon Social','Condicion IVA'],optional:['CUIT','Domicilio','Provincia','Telefono','Mail','Condicion Pago','Lista Precios','Descuento','Vendedor','Comision','Forma Pago','Transporte']},
+ {id:'clientes',name:'Clientes',required:['Razon Social','Codigo','Condicion IVA','CUIT','Domicilio','Provincia','Vendedor','Comision'],optional:['Telefono','Mail','Condicion Pago','Lista Precios','Descuento','Forma Pago','Transporte']},
  {id:'proveedores',name:'Proveedores',required:['Codigo','Razon Social','Condicion IVA'],optional:['CUIT','Rubro','Domicilio','Provincia','Telefono','Mail','Condicion Pago','Forma Pago','Transporte']},
  {id:'productos',name:'Artículos / SKU',required:['SKU','Descripcion','IVA'],optional:['Tipo','Rubro','Subrubro','Codigo de barras','Stock Minimo','Stock Real','Proveedor','Acepta Stock Negativo','Marca','Modelo','Utiliza variantes','Unidad','Precio','Costo','Deposito','Padre']},
  {id:'variantes',name:'Variantes',required:['SKU','Atributo','Valor'],optional:['Nombre']},
@@ -22,8 +22,24 @@ export const importSpecs: ImportSpec[]=[
  {id:'ordenes',name:'Órdenes de compra',required:['Referencia','Codigo','SKU','Cantidad','Precio','Fecha','Sucursal'],optional:['Observaciones']},
  {id:'compras',name:'Compras',required:['Referencia','Codigo','SKU','Cantidad','Precio','Fecha','Sucursal','Clase'],optional:['IVA','Centro Costos','Observaciones']},
  {id:'pagos',name:'Pago a proveedores',required:['Referencia','Codigo','Importe','Fecha','Sucursal','Cuenta','Forma Pago'],optional:['Aplicacion','Observaciones']},
- {id:'ecommerce',name:'E-commerce (vínculos de SKU)',required:['SKU','Plataforma','ID Externo'],optional:['Nombre']},
+ {id:'ecommerce',name:'E-commerce (vínculos de SKU)',required:['SKU','Plataforma','ID Externo'],optional:['Nombre','ID Variante Externa']},
 ]
+const customerHeaderLabels: Record<string,string> = {'Razon Social':'Razón Social',Codigo:'Código','Condicion IVA':'Condición IVA',Comision:'Comisión'}
+const customerHeaderKey = (value:string) => value.replace(/^\(O\)\s*/i,'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+
+export function importTemplateHeaders(spec: ImportSpec) {
+ const columns = [...spec.required,...spec.optional]
+ if(spec.id!=='clientes')return columns
+ return [...spec.required.map(header=>`(O) ${customerHeaderLabels[header]??header}`),...spec.optional]
+}
+
+export function normalizeImportHeaders(spec: ImportSpec, headers: string[]) {
+ if(spec.id!=='clientes')return headers
+ const canonical = new Map([...spec.required,...spec.optional].map(header=>[customerHeaderKey(header),header]))
+ const normalized = headers.map(header=>canonical.get(customerHeaderKey(header))??header)
+ if(new Set(normalized).size!==normalized.length)throw new Error('Las columnas deben representar campos distintos.')
+ return normalized
+}
 export interface ImportError { row:number;field:string;message:string }
 export interface ImportPreview { errors:ImportError[];validRows:number[];total:number }
 function num(value:string,field:string,optional=false) {if(!value&&optional)return 0;const number=Number(value.replace(',','.'));if(!Number.isFinite(number)||value==='')throw new Error(`${field}: ingresá un número válido sin separador de miles.`);return number}
@@ -71,7 +87,7 @@ function applyRows(s:State,spec:ImportSpec,rows:Record<string,string>[],role:Rol
   if(!imageUrl)throw new Error('URL: ingresá una dirección HTTPS válida.')
   saveProduct(s,{...item,imageUrl})
  } else if(spec.id==='variantes') saveMaster(s,'variants',{id:uid(),name:r.Nombre||`${r.SKU} ${r.Atributo} ${r.Valor}`,productId:product(s,r.SKU).id,attribute:r.Atributo,value:r.Valor},role)
- else if(spec.id==='ecommerce')saveMaster(s,'ecommerce',{id:uid(),name:r.Nombre||`${r.SKU} ${r.Plataforma}`,productId:product(s,r.SKU).id,platform:r.Plataforma,externalId:r['ID Externo']},role)
+ else if(spec.id==='ecommerce')saveMaster(s,'ecommerce',{id:uid(),name:r.Nombre||`${r.SKU} ${r.Plataforma}`,productId:product(s,r.SKU).id,platform:r.Plataforma,externalId:r['ID Externo'],...(r['ID Variante Externa']?{externalVariantId:r['ID Variante Externa'].trim()}:{})},role)
  else if(spec.id==='combos')saveMaster(s,'combos',{id:uid(),name:r.Nombre,components:r.Componentes,price:num(r.Precio,'Precio')},role)
  else if(spec.id==='listas-precios')saveMaster(s,'priceLists',{id:uid(),name:r.Nombre,branchId:findMaster(s,'branches',r.Sucursal),adjustment:num(r.Ajuste,'Ajuste')},role)
  else if(spec.id==='precios') {const productId=product(s,r.SKU).id,priceList=findMaster(s,'priceLists',r['Lista Precios']),existing=s.masters.prices.find(x=>x.productId===productId&&x.priceList===priceList),price=cents(num(r.Precio,'Precio'));if(price<0)throw new Error('El precio no puede ser negativo.');saveMaster(s,'prices',{id:existing?.id||uid(),name:`${r.SKU} ${r['Lista Precios']}`,productId,priceList,price},role)}

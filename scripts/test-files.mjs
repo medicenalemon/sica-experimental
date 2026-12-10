@@ -28,6 +28,7 @@ const inventoryCurrencyFiles=await import(pathToFileURL(join(dir,'inventory-infl
 const assetCurrencyFiles=await import(pathToFileURL(join(dir,'asset-inflation-files.mjs')).href),assetCurrencyModel=await import(pathToFileURL(join(dir,'asset-inflation.mjs')).href)
 const postingModel=await import(pathToFileURL(join(dir,'reexpression-posting.mjs')).href),postingFiles=await import(pathToFileURL(join(dir,'reexpression-posting-files.mjs')).href)
 const {buildXlsx,readXlsx,buildPdf}=await import(pathToFileURL(join(dir,'files.mjs')).href)
+const {importSpecs,importTemplateHeaders,normalizeImportHeaders}=await import(pathToFileURL(join(dir,'imports.mjs')).href)
 const {initialState}=await import(pathToFileURL(join(dir,'seed.mjs')).href)
 const {loadTextileDemo}=await import(pathToFileURL(join(dir,'demo.mjs')).href)
 const {createDocument}=await import(pathToFileURL(join(dir,'engine.mjs')).href)
@@ -42,6 +43,12 @@ const {inventoryReserveCurrencyFixture}=await import('./inventory-reserve-curren
 after(()=>rmSync(dir,{recursive:true,force:true}))
 test('XLSX exports real workbook and reads cells with headers intact',async()=>{const bytes=await buildXlsx([{SKU:'REM-M-NEG',Descripcion:'Remera de prueba',IVA:21,Precio:15000}]);assert.equal(String.fromCharCode(bytes[0],bytes[1]),'PK');const book=await readXlsx({size:bytes.length,arrayBuffer:async()=>bytes.buffer});assert.deepEqual(book.headers,['SKU','Descripcion','IVA','Precio']);assert.equal(book.rows[0].SKU,'REM-M-NEG');assert.equal(book.rows[0].Precio,'15000')})
 test('empty import model keeps all required and optional headers',async()=>{const bytes=await buildXlsx([],['SKU','Descripcion','IVA','Stock Real']);const book=await readXlsx({size:bytes.length,arrayBuffer:async()=>bytes.buffer});assert.deepEqual(book.headers,['SKU','Descripcion','IVA','Stock Real']);assert.equal(book.rows.length,0)})
+test('customer XLSX preserves all eight marked headers and maps them back to import fields',async()=>{
+ const spec=importSpecs.find(item=>item.id==='clientes'),headers=importTemplateHeaders(spec)
+ const bytes=await buildXlsx([],headers),book=await readXlsx(new File([bytes],'Clientes.xlsx'))
+ assert.equal(book.headers.filter(header=>header.startsWith('(O) ')).length,8)
+ assert.deepEqual(normalizeImportHeaders(spec,book.headers),[...spec.required,...spec.optional])
+})
 test('XLSX reader rejects formulas and duplicate headers',async()=>{const {default:ExcelJS}=await import('exceljs');const b=new ExcelJS.Workbook(),sheet=b.addWorksheet('SICA');sheet.addRow(['SKU','Precio']);sheet.addRow(['REM',{formula:'1+1',result:2}]);const bytes=await b.xlsx.writeBuffer();await assert.rejects(()=>readXlsx({size:bytes.length,arrayBuffer:async()=>bytes}),/fórmulas/);sheet.getCell('B1').value='SKU';const duplicate=await b.xlsx.writeBuffer();await assert.rejects(()=>readXlsx({size:duplicate.length,arrayBuffer:async()=>duplicate}),/únicos/)})
 test('PDF report produces a paginated PDF with the internal-use legend',async()=>{const rows=Array.from({length:100},(_,i)=>({Fecha:'07/10/2026',Comprobante:`INT-FC-A-00001-${String(i).padStart(8,'0')}`,Contraparte:'Cliente mayorista de prueba',Total:'$ 36.300,00',Observaciones:'Registro de prueba, pendiente de autorización fiscal.'}));const doc=await buildPdf('Cuenta corriente',rows);const bytes=doc.output('arraybuffer');assert.equal(new TextDecoder().decode(bytes.slice(0,5)),'%PDF-');assert.ok(doc.getNumberOfPages()>1);assert.ok(doc.output().includes('Sin autorizaci'))})
 

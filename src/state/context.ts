@@ -2,6 +2,8 @@ import type {FiscalOptions,FiscalRequest,FiscalEnvironment,FiscalConnection} fro
 import { createContext, useContext } from 'react'
 import type { Command } from '@/domain/commands'
 import type { State, Session } from '@/domain/types'
+import type {StatementDeliveryInput,StatementDeliveryResult,StatementDeliveryStatus} from '@/domain/statement-delivery'
+import type {Marketplace,MarketplaceSync} from '@/domain/ecommerce'
 export interface CompanyChoice {id:string;label:string}
 export interface ActiveSession {id:string;userId:string;name:string;username:string;role:string;terminal:string;created:string|null;lastSeen:string|null;expires:string;current:boolean}
 export interface StoreValue {
@@ -18,6 +20,10 @@ export interface StoreValue {
   previewFiscal:(id:string,options:FiscalOptions,environment?:FiscalEnvironment)=>Promise<FiscalRequest>; operateFiscal:(id:string,options:FiscalOptions,action:'autorizar'|'consultar',reviewRevision?:number,environment?:FiscalEnvironment)=>Promise<boolean>; fiscalConnection:()=>Promise<FiscalConnection>;
   mode:'local'|'server'; ready:boolean; busy:boolean; revision:number; reload:()=>Promise<void>; exportBackup:()=>Promise<State>; recoveries:()=>Promise<{id:number;revision:number;created:string;name:string;documents:number}[]>; recoveryCopy:(id:number)=>Promise<State>; localCopy:()=>unknown;
   cloudBackup:(()=>Promise<void>)|null;
+  statementDeliveryStatus:()=>Promise<StatementDeliveryStatus>;
+  sendStatement:(input:StatementDeliveryInput)=>Promise<StatementDeliveryResult>;
+  marketplaceStatus:()=>Promise<Partial<Record<Marketplace,MarketplaceSync>>>;
+  syncMarketplaces:()=>Promise<Partial<Record<Marketplace,MarketplaceSync>>>;
 }
 export const Context = createContext<StoreValue | null>(null)
 export function useStore() { const value=useContext(Context); if(!value) throw new Error('Falta el proveedor SICA.'); return value }

@@ -1797,10 +1797,27 @@ test('account statements preserve the balance, document ordering, and receipt ap
  assert.equal(report.balance,engine.partyBalance(state,invoice.partyId,invoice.branchId))
 })
 
-test('imports accept optional CUIT and validate deposits and HTTPS images by SKU',()=>{
+test('customer imports require eight columns, accept a text CUIT and allow zero commission',()=>{
+ const {importTemplateHeaders,normalizeImportHeaders}=require(join(dir,'imports.js'))
+ const state=fixture(),spec=importSpecs.find(spec=>spec.id==='clientes')
+ const headers=importTemplateHeaders(spec)
+ assert.deepEqual(headers.slice(0,8),['(O) Razón Social','(O) Código','(O) Condición IVA','(O) CUIT','(O) Domicilio','(O) Provincia','(O) Vendedor','(O) Comisión'])
+ assert.deepEqual(normalizeImportHeaders(spec,headers).slice(0,8),spec.required)
+ assert.throws(()=>normalizeImportHeaders(spec,['Código','(O) Codigo']),/campos distintos/)
+ const row={__row:'2',Codigo:'CLI-IMPORT','Razon Social':'Cliente importado','Condicion IVA':'Responsable Inscripto',CUIT:'Texto declarado',Domicilio:'Calle 10',Provincia:'Tucumán',Vendedor:'PRO-00001',Comision:'0'}
+ for(const column of spec.required){
+  assert.equal(processImport(state,spec,[{...row,[column]:''}],'Administrador General').errors[0].field,column)
+ }
+ assert.match(processImport(state,spec,[{...row,Comision:'-1'}],'Administrador General').errors[0].message,/entre 0 y 100/)
+ assert.deepEqual(processImport(state,spec,[row],'Administrador General',true).errors,[])
+ const customer=state.parties.find(item=>item.code==='CLI-IMPORT')
+ assert.equal(customer.cuit,'Texto declarado');assert.equal(customer.commission,0)
+})
+
+test('supplier imports retain optional CUIT and validate deposits and HTTPS images by SKU',()=>{
  const state=fixture(),run=(id,rows)=>processImport(state,importSpecs.find(spec=>spec.id===id),rows,'Administrador General',true)
- assert.deepEqual(run('clientes',[{__row:'2',Codigo:'CLI-IMPORT', 'Razon Social':'Cliente importado','Condicion IVA':'Responsable Inscripto'}]).errors,[])
- assert.equal(state.parties.find(item=>item.code==='CLI-IMPORT').cuit,'')
+ assert.deepEqual(run('proveedores',[{__row:'2',Codigo:'PRO-IMPORT', 'Razon Social':'Proveedor importado','Condicion IVA':'Responsable Inscripto'}]).errors,[])
+ assert.equal(state.parties.find(item=>item.code==='PRO-IMPORT').cuit,'')
  assert.deepEqual(run('depositos',[{__row:'2',Nombre:'Depósito de inspección',Sucursal:'central'}]).errors,[])
  assert.equal(state.masters.deposits.find(item=>item.name==='Depósito de inspección').branchId,'central')
  const images=run('imagenes',[{__row:'2',SKU:'REM-M-NEG',URL:'https://example.com/rem.jpg'},{__row:'3',SKU:'REM-M-NEG',URL:'http://example.com/rem.jpg'}])

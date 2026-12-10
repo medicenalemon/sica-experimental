@@ -10,7 +10,7 @@ export default function Sidebar() {
  const [collapsed,setCollapsed]=useState(false),[expanded,setExpanded]=useState('')
  const matchingPaths=[...navigation.flatMap(n=>n.items.map(([,p])=>[p,n.path])),...navigation.map(n=>[n.path,n.path])]
  const activeGroup=matchingPaths.filter(([path])=>path===location.pathname||(path!=='/'&&location.pathname.startsWith(`${path}/`)))
-  .sort(([a],[b])=>b.length-a.length)[0]?.[1]||''
+  .sort(([a,aGroup],[b,bGroup])=>b.length-a.length||(a===location.pathname?0:Number(b===bGroup)-Number(a===aGroup)))[0]?.[1]||''
  return <aside className={`sidebar${collapsed?' collapsed':''}`}><NavLink to="/" className="sidebar-logo" aria-label="SICA — Ir al inicio"><SicaLogo background="dark" className="sidebar-logo-full"/><SicaLogo background="dark" compact className="sidebar-logo-symbol"/></NavLink><nav aria-label="Navegación principal" className="sidebar-nav sidebar-scroll">{navigation.map(n=>{
   const children=n.items.filter(([,p])=>canAccess(session,p)),Icon=n.icon,isActive=n.path===activeGroup
   if(!children.length&&!canAccess(session,n.path))return null

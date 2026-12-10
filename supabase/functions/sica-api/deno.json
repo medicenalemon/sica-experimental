@@ -1,4 +1,4 @@
 {
- "imports": {"pg":"npm:pg@8.23.1","saxes":"npm:saxes@6.0.0"},
+ "imports": {"pg":"npm:pg@8.23.1","saxes":"npm:saxes@6.0.0","exceljs":"npm:exceljs@4.4.0"},
  "nodeModulesDir": "auto"
 }

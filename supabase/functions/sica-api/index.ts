@@ -12,6 +12,8 @@ const handler=createEdgeHandler({
  databaseUrl:databaseUrl.href,
  url:Deno.env.get('SUPABASE_URL'),secretKeys:keys,
  sslCa:Deno.env.get('SICA_DATABASE_SSL_CA'),
+ integrations:JSON.parse(Deno.env.get('SICA_INTEGRATIONS_JSON')||'{}'),
+ marketplaceCronSecret:Deno.env.get('SICA_MARKETPLACE_CRON_SECRET'),
  waitUntil:(promise:Promise<unknown>)=>EdgeRuntime.waitUntil(promise),
 })
 Deno.serve(handler)

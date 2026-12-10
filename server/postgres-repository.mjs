@@ -1,3 +1,4 @@
+import {registerMarketplaceOrders} from './marketplace-orders.mjs'
 import {Buffer} from 'node:buffer'
 import pg from 'pg'
 import {AsyncLocalStorage} from 'node:async_hooks'
@@ -206,6 +207,15 @@ export class PostgresRepository {
   const snapshot=result.signedOut?projectState(await this.read(),result.actor):await this.publicState(result.actor)
   return {...snapshot,...(result.duplicate?{duplicate:true}:{signedOut:result.signedOut})}
  }
+ syncMarketplaceOrders(platform,shop,orders){return this.transaction(async()=>{
+  const {revision,state}=await this.read(),result=registerMarketplaceOrders(state,platform,shop,orders)
+  if(result.imported||result.cancelled){
+   validateState(state)
+   await this.query('UPDATE companies SET revision=$1,state=$2 WHERE id=$3 AND revision=$4',[revision+1,JSON.stringify(state),this.companyId,revision])
+   await this.audit({id:crypto.randomUUID(),at:new Date().toISOString(),user:'Integración · '+platform,action:'Sincronizar pedidos',detail:result.imported+' importados, '+result.cancelled+' cancelados',revision:revision+1})
+  }
+  return result
+ })}
  async recoveries(actor,id){
   if(actor.role!=='Administrador General')throw new ApiError(403,'La recuperación requiere Administrador General.')
   if(id!==undefined){const row=(await this.query('SELECT state FROM recovery WHERE company_id=$1 AND id=$2',[this.companyId,id])).rows[0];if(!row)throw new ApiError(404,'Copia de recuperación no encontrada.');return JSON.parse(row.state)}

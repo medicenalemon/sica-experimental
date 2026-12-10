@@ -1,5 +1,5 @@
 import { documentSign } from './engine'
-import { exportXlsx } from './files'
+import { buildXlsx, downloadBlob } from './files'
 import { money } from './constants'
 import type { Party, Side, State } from './types'
 import { contactDraftLinks } from './contact-drafts'
@@ -25,7 +25,9 @@ export function accountStatement(state: State, side: Side, partyId: string, bran
  return { entries,balance }
 }
 
-export function downloadAccountStatement(state: State, party: Party, branch = 'all') {
+export const accountStatementMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+export async function buildAccountStatement(state: State, party: Party, branch = 'all') {
  const { entries,balance } = accountStatement(state,party.side,party.id,branch)
  const rows = entries.map(({document,charge,payment,balance,applications})=>({
   Cliente:party.name, Fecha:document.date, Sucursal:String(state.masters.branches.find(item=>item.id===document.branchId)?.name??document.branchId),
@@ -34,11 +36,21 @@ export function downloadAccountStatement(state: State, party: Party, branch = 'a
  }))
  rows.push({Cliente:party.name,Fecha:'',Sucursal:'',Comprobante:'Saldo final',Tipo:'',Neto:0,IVA:0,Cargo:0,'Cobro o crédito':0,'Saldo acumulado':balance/100,Aplicaciones:'',Observaciones:''})
  const name = `Cuenta corriente - ${party.code} - ${party.name}`.replace(/[\\/:*?"<>|\s]+/g,' ').slice(0,150)
- return exportXlsx(name,rows)
+ return {filename:`${name}.xlsx`,bytes:await buildXlsx(rows)}
+}
+
+export async function downloadAccountStatement(state: State, party: Party, branch = 'all') {
+ const {filename,bytes}=await buildAccountStatement(state,party,branch)
+ downloadBlob(filename,new Blob([bytes],{type:accountStatementMime}))
+}
+
+export function statementMessage(party: Party, company: string) {
+ const subject = `Estado de cuenta corriente · ${company}`
+ const body = `Hola, ${party.name}. Te compartimos el estado actualizado de tu cuenta corriente. Saludos, ${company}.`
+ return {subject,body}
 }
 
 export function statementContacts(party: Party, company: string) {
- const subject = `Estado de cuenta corriente · ${company}`
- const body = `Hola, ${party.name}. Te compartimos el estado actualizado de tu cuenta corriente. Saludos, ${company}.`
+ const {subject,body}=statementMessage(party,company)
  return contactDraftLinks(party,subject,body)
 }

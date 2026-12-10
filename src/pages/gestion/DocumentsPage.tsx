@@ -20,20 +20,22 @@ import { Page, Panel, Field, Hint, DataTable, Back, Modal } from '@/components/g
 import { exportPdf } from '@/domain/files'
 import { downloadAccountStatement } from '@/domain/account-statements'
 import StatementActions from '@/components/gestion/StatementActions'
+import { useStatementDelivery } from '@/hooks/useStatementDelivery'
 import OperationCelebration from '@/components/gestion/OperationCelebration'
 
 const labels:Record<Kind,string>={factura:'Factura',credito:'Nota de crédito',debito:'Nota de débito',cobro:'Recibo de cobro',pago:'Orden de pago',pedido:'Nota de pedido',remito:'Remito','orden-compra':'Orden de compra',saldo:'Saldo inicial'}
 export default function DocumentsPage({side,kind,form=false,notes=false}:{side:Side;kind:Kind;form?:boolean;notes?:boolean}) {
  const {data,branch,session,mode}=useStore(),[params]=useSearchParams()
  const location=useLocation(),navigate=useNavigate()
- const [saved,setSaved]=useState<{key:string;partyId?:string}|null>(null)
+ const [saved,setSaved]=useState<{key:string;partyId?:string;documentId?:string}|null>(null)
  useEffect(()=>{
   if(!form&&side==='cliente'&&kind==='factura'&&location.state?.saleRegistered){
-   setSaved({key:location.key,partyId:location.state.statementPartyId})
+   setSaved({key:location.key,partyId:location.state.statementPartyId,documentId:location.state.statementDocumentId})
    void navigate({pathname:location.pathname,search:location.search},{replace:true,state:null})
   }
  },[form,kind,side,location.key,location.pathname,location.search,location.state,navigate])
  const statementParty=saved?.partyId ? data.parties.find(party=>party.id===saved.partyId) : undefined
+ const delivery=useStatementDelivery(Boolean(statementParty&&saved?.documentId))
  const [fiscalDocument,setFiscalDocument]=useState(''),[supplierDocument,setSupplierDocument]=useState('')
  const [detail,setDetail]=useState<Document|null>(null)
  const base=side==='cliente'?'/clientes':'/proveedores'
@@ -44,8 +46,8 @@ export default function DocumentsPage({side,kind,form=false,notes=false}:{side:S
  return <Page title={notes?'Notas de crédito y débito':({factura:side==='cliente'?'Facturas de venta':'Facturas de compra',credito:'Notas de crédito',debito:'Notas de débito',cobro:'Recibos de cobro',pago:'Órdenes de pago',pedido:'Notas de pedido',remito:side==='cliente'?'Remitos de venta':'Remitos de compra','orden-compra':'Órdenes de compra',saldo:'Saldos iniciales'} as Record<Kind,string>)[kind]} subtitle="Operaciones de gestión interna vinculadas a cuentas corrientes, tesorería y contabilidad." actions={notes?<><Link className="button" to={`${listPath}/credito`}><Plus size={16}/>Nota de crédito</Link><Link className="button secondary" to={`${listPath}/debito`}>Nota de débito</Link></>:<Link className="button" to={formPath}><Plus size={16}/>{labels[kind]}</Link>}>
   {saved&&side==='cliente'&&kind==='factura'&&<OperationCelebration key={saved.key} kind="invoice"/>}
   {statementParty&&side==='cliente'&&kind==='factura'&&canAccess(session,'/clientes/cuenta-corriente')&&<Panel title={`Cuenta corriente de ${statementParty.name}`}>
-   <StatementActions party={statementParty}/>
-   <p className="muted">Adjuntá el XLSX descargado al enviar el mensaje desde Email o WhatsApp.</p>
+   <StatementActions party={statementParty} source={saved?.documentId?{documentId:saved.documentId}:undefined} delivery={delivery}/>
+   <p className="muted">Los botones «Enviar» comparten el XLSX desde SICA. Si abrís un mensaje, adjuntá el archivo descargado.</p>
   </Panel>}
   {kind==='factura'&&side==='cliente'&&<Hint>Los comprobantes nuevos se registran con una referencia interna. Revisá su autorización y ambiente desde ARCA; los resultados de prueba no tienen validez fiscal.</Hint>}
   {side==='proveedor'&&['factura','credito','debito'].includes(kind)&&<Hint>Registrá el original del proveedor desde «Identificar original». SICA conserva su referencia interna; no emite ni autoriza ese documento por el proveedor.</Hint>}
@@ -111,13 +113,14 @@ function DocumentForm({side,kind,listPath}:{side:Side;kind:Kind;listPath:string}
  function selectSource(id:string) {setSourceId(id);const d=data.documents.find(d=>d.id===id);if(d&&kind==='remito')setLines(remainingLines(data,d));if(d&&kind==='factura')setLines(convertLinePrices(d.lines,d.letter,actualLetter));if(d&&['credito','debito'].includes(kind))setLetter(d.letter)}
  function changeLetter(next:Letter){try{setDetailError('');const converted=convertLinePrices(lines,actualLetter,next);setLines(converted);setLetter(next)}catch(e){setDetailError(e instanceof Error?e.message:'No se pudo convertir el precio.')}}
  function addCombo(){try{const expanded=expandCombo(data,comboId,comboCount,actualLetter,party?.discount||0),combined=mergeComboLines(lines,expanded,actualLetter),combo=data.masters.combos.find(c=>c.id===comboId)!;setLines(combined);setObservations(o=>[o,`Combo ${combo.name} × ${comboCount} · Precio neto por combo ${money(cents(Number(combo.price)))} · Descuento cliente ${party?.discount||0}%`].filter(Boolean).join('\n'));setComboId('');setComboCount(1);setDetailError('')}catch(e){setDetailError(e instanceof Error?e.message:'No se pudo agregar el combo.')}}
- async function submit(e:React.FormEvent) {e.preventDefault();const ok=await transact(listPath,`Registrar ${labels[kind].toLowerCase()}`,party?.name||'',{type:'document.create',document:{kind,side,letter:actualLetter,date,due,branchId,partyId,lines,payments,perceptions:invoice?cents(perceptions):0,sourceId,allocations:Object.entries(allocations).filter(([,a])=>a>0).map(([documentId,amount])=>({documentId,amount})),observations:invoice&&cents(perceptions)>0?`${observations}\nPercepción IIBB ${jurisdiction} · ${certificate}`:observations,responsible:session!.name,costCenter,depositId,official,valued,seller:party?.seller||'',priceList},perceptionReference:certificate,perceptionJurisdiction:jurisdiction,...(side==='proveedor'&&invoice&&actualLetter!=='X'&&identifyReceived?{supplierOriginal:{date,issuerCuit:party?.cuit||'',receiverCuit:data.settings.cuit,point:receivedPoint,number:receivedNumber,authorization:receivedAuthorization,code:receivedCode,expires:receivedExpires,reference:'Alta conjunta del original',reason:'Identificación declarada al registrar el comprobante recibido.'}}:{})})
+ async function submit(e:React.FormEvent) {e.preventDefault();const existingIds=new Set(currentData().documents.map(document=>document.id));const ok=await transact(listPath,`Registrar ${labels[kind].toLowerCase()}`,party?.name||'',{type:'document.create',document:{kind,side,letter:actualLetter,date,due,branchId,partyId,lines,payments,perceptions:invoice?cents(perceptions):0,sourceId,allocations:Object.entries(allocations).filter(([,a])=>a>0).map(([documentId,amount])=>({documentId,amount})),observations:invoice&&cents(perceptions)>0?`${observations}\nPercepción IIBB ${jurisdiction} · ${certificate}`:observations,responsible:session!.name,costCenter,depositId,official,valued,seller:party?.seller||'',priceList},perceptionReference:certificate,perceptionJurisdiction:jurisdiction,...(side==='proveedor'&&invoice&&actualLetter!=='X'&&identifyReceived?{supplierOriginal:{date,issuerCuit:party?.cuit||'',receiverCuit:data.settings.cuit,point:receivedPoint,number:receivedNumber,authorization:receivedAuthorization,code:receivedCode,expires:receivedExpires,reference:'Alta conjunta del original',reason:'Identificación declarada al registrar el comprobante recibido.'}}:{})})
   if(!ok)return
   const saleRegistered=side==='cliente'&&kind==='factura'
   const statementPartyId=side==='cliente'&&(saleRegistered||kind==='cobro')&&canAccess(session,'/clientes/cuenta-corriente')?partyId:''
   const snapshot=currentData(),statementParty=snapshot.parties.find(item=>item.id===statementPartyId)
   if(statementParty)void downloadAccountStatement(snapshot,statementParty).catch(()=>notify('Error: la operación se guardó, pero el estado de cuenta no se pudo descargar.'))
-  navigate(listPath,{state:{saleRegistered,statementPartyId}})
+  const statementDocumentId=saleRegistered?snapshot.documents.find(document=>document.kind==='factura'&&document.side===side&&document.partyId===partyId&&!existingIds.has(document.id))?.id:undefined
+  navigate(listPath,{state:{saleRegistered,statementPartyId,statementDocumentId}})
  }
  function addPayment() {setPayments(p=>[...p,{method:'Efectivo',amount:0,treasuryId:data.masters.treasury.find(t=>t.branchId===branchId)?.id||'',reference:''}])}
  function changePayment(i:number,field:string,value:string|number) {setPayments(ps=>ps.map((p,n)=>n===i?field==='method'?{method:String(value),amount:p.amount,treasuryId:data.masters.treasury.find(t=>t.branchId===branchId)?.id||'',reference:''}:{...p,[field]:value}:p))}

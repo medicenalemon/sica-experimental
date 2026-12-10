@@ -69,6 +69,8 @@ INSERT INTO rel_entry_lines(company_id,parent_id,position,data) SELECT NEW.id,p.
  CREATE VIEW rel_stock_balances AS SELECT company_id,product_id,deposit_id,sum(quantity) AS quantity FROM rel_stock_moves GROUP BY company_id,product_id,deposit_id;
  CREATE VIEW rel_treasury_balances AS SELECT company_id,treasury_id,sum(amount) AS amount FROM rel_treasury_moves GROUP BY company_id,treasury_id;
 INSERT INTO sica_migrations(version,checksum) VALUES(1,'c2e5a9ebbff53952fb7b59c669031a12b1c781ef5a477f147b45946746f0ed2f');
+CREATE TABLE integration_records(company_id text NOT NULL REFERENCES companies(id),key text NOT NULL,value text NOT NULL,expires bigint,PRIMARY KEY(company_id,key));
+INSERT INTO sica_migrations(version,checksum) VALUES(2,'01ce1fc10bdd59cf97c70a98f4076ba88ff2fd86d476affaa2edef3c6e404b09');
 DO $sica_permissions$
 DECLARE roles text;
 BEGIN

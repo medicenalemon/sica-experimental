@@ -20,6 +20,7 @@ export interface TaxPerson {name:string;cuit:string}
 export interface TaxIdentity {version:1;origin:'Catálogo al registrar'|'Agente declarado en liquidación'|'Agente sin identificar';company:TaxPerson;counterparty:TaxPerson;unknownReason:string}
 export interface Payment { method: string; amount: number; treasuryId: string; reference: string; chequeId?: string; cardId?: string; cardDue?: string; tax?: string; jurisdiction?: string;agent?:TaxPerson;agentUnknownReason?:string;taxIdentity?:TaxIdentity }
 export interface Document {inventoryCostDate?:string;inventoryAfterBatchId?:string;
+  marketplaceOrder?:{platform:import('./ecommerce').Marketplace;account:string;id:string;cancelled?:true};
   receiptSnapshot?:import('./receipt-print').ReceiptSnapshot;
   taxIdentity?:TaxIdentity;
   perceptionEvidence?:{tax:'Ingresos Brutos';jurisdiction:string;reference:string};
