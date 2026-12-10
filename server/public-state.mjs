@@ -19,6 +19,7 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
   if(state.recycleBin)state.recycleBin=publicRecycleEntries(state,actor,now)
   delete state.retiredDocumentSequences
   state.masters.agenda=state.masters.agenda.filter(task=>canManageAgendaTask(task,actor))
+  if(state.agendaRewardNotices)state.agendaRewardNotices=state.agendaRewardNotices.filter(notice=>notice.userId===actor.userId&&!notice.seen)
   if(!allowed(payrollReceiptPath))delete state.payrollReceiptTemplates
   state.taxMovementSources=[];delete state.taxMovementSourceError
   if(allowed(taxMovementsPath)||allowed(taxCertificatePath))try{state.taxMovementSources=taxMovementRows(state)}catch(error){state.taxMovementSourceError=error instanceof Error?error.message:'No se pudo revisar el origen impositivo.'}

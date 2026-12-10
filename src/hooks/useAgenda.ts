@@ -1,11 +1,6 @@
 import { useEffect, useState } from 'react'
-import { agendaTasks, hasAgendaReminder } from '@/domain/agenda'
-import { today } from '@/domain/constants'
+import { agendaDateTime, agendaTasks, hasAgendaReminder } from '@/domain/agenda'
 import { useStore } from '@/state/context'
-
-const agendaTimeFormat = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'America/Argentina/Tucuman', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-})
 
 export function useAgendaClock() {
   const [now, setNow] = useState(() => new Date())
@@ -20,7 +15,7 @@ export function useAgendaClock() {
     }
   }, [])
 
-  return { day: today(), time: agendaTimeFormat.format(now) }
+  return agendaDateTime(now)
 }
 
 export function useMyAgendaCounts() {

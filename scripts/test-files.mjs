@@ -51,6 +51,12 @@ test('customer XLSX preserves all eight marked headers and maps them back to imp
  assert.equal(book.headers.filter(header=>header.startsWith('(O) ')).length,8)
  assert.deepEqual(normalizeImportHeaders(spec,book.headers),[...spec.required,...spec.optional])
 })
+test('supplier XLSX marks only code and legal name and normalizes both marker positions',async()=>{
+ const spec=importSpecs.find(item=>item.id==='proveedores'),headers=importTemplateHeaders(spec)
+ const workbook=await buildXlsx([],headers),book=await readXlsx(new File([workbook],'Proveedores.xlsx'))
+ assert.deepEqual(book.headers,['Codigo (O)','Razon Social (O)','Condicion IVA','CUIT','Rubro','Domicilio','Provincia','Telefono','Mail','Condicion Pago','Forma Pago','Transporte'])
+ assert.deepEqual(normalizeImportHeaders(spec,['(O) Código','Razón Social (O)',...book.headers.slice(2)]),[...spec.required,...spec.optional])
+})
 test('report XLSX uses day-first formatting for real Excel dates',async()=>{
  const {default:ExcelJS}=await import('exceljs')
  const bytes=await buildXlsx([{Fecha:'2026-12-09',SKU:'2026-12-09'}])

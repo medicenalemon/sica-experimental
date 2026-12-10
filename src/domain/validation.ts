@@ -46,6 +46,7 @@ import {validateInventoryCosts} from './inventory-costing'
 import {validateInvoiceTemplate} from './invoice-template'
 import {validatePayrollTemplates} from './payroll-receipts'
 import {validateRecycleBin} from './recycle-bin'
+import {validateAgendaRewards} from './agenda'
 export function validateState(value:unknown): asserts value is State {
  if(!value||typeof value!=='object')throw new Error('La copia no contiene una base SICA.')
  const s=value as State
@@ -59,6 +60,7 @@ export function validateState(value:unknown): asserts value is State {
  validateTaxRules(s.masters.taxRules)
  validateRegistration(s.settings,s.masters.branches)
  if(s.settings.invoiceTemplate!==undefined)validateInvoiceTemplate(s.settings.invoiceTemplate)
+ validateAgendaRewards(s)
  validatePayrollTemplates(s.payrollReceiptTemplates)
  if(s.retiredDocumentSequences!==undefined && (!s.retiredDocumentSequences || typeof s.retiredDocumentSequences!=='object' ||
   Array.isArray(s.retiredDocumentSequences) || Object.values(s.retiredDocumentSequences).some(sequence=>!Number.isSafeInteger(sequence)||sequence<1))) {

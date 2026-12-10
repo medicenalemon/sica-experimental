@@ -1465,6 +1465,9 @@ test('agenda isolates tasks by assignee and preserves changes across updates and
  const userPassword='Agenda-Only-Test-2026'
  assert.equal((await command(admin,{type:'users.save',item:user,password:userPassword})).status,200)
  const assignee=await login(user.username,userPassword)
+ const reward={type:'agenda.reward-config',reward:{points:5,prize:'Chocolate de prueba'}}
+ assert.equal((await command(assignee,reward)).status,403)
+ assert.equal((await command(admin,reward)).status,200)
  const task={name:'Preparar informe',description:'Verificar los saldos',date:operationDate,responsible:user.id,reminderDays:3}
  const create={type:'agenda.save',task},revision=app.repository.read().revision,requestId=crypto.randomUUID()
  const saved=await command(admin,create,revision,requestId)
@@ -1479,12 +1482,18 @@ test('agenda isolates tasks by assignee and preserves changes across updates and
  const hidden=app.repository.read().state.masters.agenda.find(item=>item.responsible==='admin')
  assert.equal((await command(assignee,{type:'agenda.status',id:hidden.id,version:hidden.version,completed:true})).status,400)
  assert.equal((await command(assignee,{type:'master.save',key:'agenda',item:{...hidden,responsible:user.id}})).status,400)
- const complete={type:'agenda.status',id,version,completed:true}
+ const complete={type:'agenda.status',id,version,completed:true,fulfilled:true}
  const completed=await command(assignee,complete)
  assert.equal(completed.status,200)
  assert.equal(completed.json.state.masters.agenda.find(item=>item.id===id).status,'Completada')
+ const [notice]=completed.json.state.agendaRewardNotices
+ assert.equal(notice.userId,user.id)
+ assert.equal(notice.prize,reward.reward.prize)
+ assert.deepEqual((await request('state',{auth:admin})).json.state.agendaRewardNotices,[])
+ assert.equal((await command(admin,{type:'agenda.reward-seen',id:notice.id})).status,400)
+ assert.deepEqual((await command(assignee,{type:'agenda.reward-seen',id:notice.id})).json.state.agendaRewardNotices,[])
  assert.equal((await command(assignee,{type:'agenda.save',task,edit:{id,version}})).status,400)
- const reopened=await command(assignee,{...complete,version:version+1,completed:false})
+ const reopened=await command(assignee,{type:'agenda.status',id,version:version+1,completed:false})
  assert.equal(reopened.status,200)
  assert.equal(reopened.json.state.masters.agenda.find(item=>item.id===id).status,'Pendiente')
 })

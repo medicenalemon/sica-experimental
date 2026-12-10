@@ -14,6 +14,7 @@ export default function AgendaPage() {
   const { data, session, busy, transact } = useStore()
   const [params, setParams] = useSearchParams()
   const [editor, setEditor] = useState<{ defaults: AgendaTaskInput; edit?: Pick<AgendaTask, 'id' | 'version'> } | null>(null)
+  const [completion, setCompletion] = useState<AgendaTask | null>(null)
   const [query, setQuery] = useState('')
   const [priority, setPriority] = useState('')
   const [from, setFrom] = useState('')
@@ -40,7 +41,7 @@ export default function AgendaPage() {
   const search = query.trim().toLocaleLowerCase('es-AR')
   const visible = view.tasks.filter(task =>
     (!search || [task.name, task.title, task.description].some(value => value.toLocaleLowerCase('es-AR').includes(search))) &&
-    (!priority || task.priority === priority) && (!from || task.date >= from) && (!through || !!task.date && task.date <= through),
+    (!priority || task.priority === Number(priority)) && (!from || task.date >= from) && (!through || !!task.date && task.date <= through),
   ).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.name.localeCompare(b.name, 'es-AR'))
 
   function viewParams(viewId: string, owner: string) {
@@ -52,7 +53,7 @@ export default function AgendaPage() {
 
   function open(task?: AgendaTask) {
     setEditor(task ? { defaults: task, edit: { id: task.id, version: task.version } } : {
-      defaults: { name: '', title: '', description: '', date: day, time: '23:59', priority: 'Media', color: agendaColors[data.masters.agenda.length % agendaColors.length].value, responsible: userId, reminderDays: 0 },
+      defaults: { name: '', title: '', description: '', assignedDate: day, date: day, time: '23:59', priority: 3, color: agendaColors[data.masters.agenda.length % agendaColors.length].value, responsible: userId, reminderDays: 0 },
     })
   }
 
@@ -60,12 +61,15 @@ export default function AgendaPage() {
     event.preventDefault()
     if (!editor) return
     const form = new FormData(event.currentTarget)
+    const title = String(form.get('title') ?? '').trim()
+    const priority = agendaPriorities.find(value => String(value) === form.get('priority')) ?? 3
     const task = {
-      name: String(form.get('name') ?? ''),
-      title: String(form.get('title') ?? ''),
+      name: editor.defaults.name !== editor.defaults.title ? editor.defaults.name || title : title,
+      title,
+      assignedDate: String(form.get('assignedDate') ?? ''),
       date: String(form.get('date') ?? ''),
       time: String(form.get('time') ?? ''),
-      priority: agendaPriorities.find(value => value === form.get('priority')) ?? 'Media',
+      priority,
       color: String(form.get('color') ?? ''),
       reminderDays: Number(form.get('reminderDays')),
       responsible: admin ? String(form.get('responsible') ?? '') : userId,
@@ -78,7 +82,14 @@ export default function AgendaPage() {
     }
   }
 
-  return <Page title="Agenda de tareas" subtitle="Consultá tus pendientes y programá recordatorios dentro de SICA." actions={
+  async function completeTask(fulfilled:boolean) {
+    if (!completion) return
+    if (await transact(agendaPath, 'Completar tarea', '', {type:'agenda.status', id:completion.id, version:completion.version, completed:true, fulfilled})) {
+      setCompletion(null)
+    }
+  }
+
+  return <Page title="Asignación de tareas" subtitle="Asigná tareas, consultá pendientes y programá recordatorios dentro de SICA." actions={
     <button className="button" disabled={busy} onClick={() => open()}><Plus size={16} /> Nueva tarea</button>
   }>
     <Panel>
@@ -113,15 +124,20 @@ export default function AgendaPage() {
             {task.name !== task.title && <div className="muted">{task.name}</div>}
             {task.description && <p className="agenda-description">{task.description}</p>}
             <div className="agenda-task-meta">
+              {task.assignedDate && <span>Asignada el <time dateTime={task.assignedDate}>{dateLabel(task.assignedDate)}</time></span>}
               <span><CalendarDays size={15} aria-hidden="true" /> {task.date ? <>Vence el <time dateTime={`${task.date}T${task.time}`}>{dateLabel(task.date)} a las {task.time}</time></> : 'Sin vencimiento'}</span>
-              <span>Prioridad {task.priority.toLocaleLowerCase('es-AR')}</span>
+              <span>Prioridad {task.priority}</span>
               {!task.completed && reminder && <span><Bell size={15} aria-hidden="true" /> {reminder.label}</span>}
               <span>{owner ? `${owner.name}${owner.active ? '' : ' (inactivo)'}` : 'Sin responsable'}</span>
+              {task.rewardPoints!==undefined&&<span>{task.rewardPoints} puntos</span>}
             </div>
           </div>
           <div className="actions">
             <button className="button secondary small" type="button" disabled={busy} onClick={() => open(task)} aria-label={`Editar ${task.name}`}><Pencil size={14} /> Editar</button>
-            <button className="button secondary small" type="button" disabled={busy} aria-label={`${task.completed ? 'Reabrir' : 'Completar'} ${task.name}`} onClick={() => void transact(agendaPath, 'Cambiar estado de tarea', '', { type: 'agenda.status', id: task.id, version: task.version, completed: !task.completed })}>
+            <button className="button secondary small" type="button" disabled={busy} aria-label={`${task.completed ? 'Reabrir' : 'Completar'} ${task.title}`} onClick={() => {
+              if (task.completed) void transact(agendaPath, 'Reabrir tarea', '', { type: 'agenda.status', id: task.id, version: task.version, completed: false })
+              else setCompletion(task)
+            }}>
               {task.completed ? <><RotateCcw size={14} /> Reabrir</> : <><Check size={14} /> Completar</>}
             </button>
           </div>
@@ -131,10 +147,10 @@ export default function AgendaPage() {
     {editor && <Modal title={editor.edit ? 'Editar tarea' : 'Nueva tarea'} onClose={() => { if (!busy) setEditor(null) }}>
       <form onSubmit={save}>
         <div className="form-grid">
-          <Field label="Nombre de la tarea"><input name="name" required maxLength={120} defaultValue={editor.defaults.name} /></Field>
-          <Field label="Título"><input name="title" maxLength={120} defaultValue={editor.defaults.title} /></Field>
-          <Field label="Fecha límite"><DateInput name="date" required defaultValue={editor.defaults.date} /></Field>
-          <Field label="Hora límite"><input name="time" type="time" required defaultValue={editor.defaults.time} /></Field>
+          <Field label="Título"><input name="title" required maxLength={120} defaultValue={editor.defaults.title} /></Field>
+          <Field label="Fecha de asignación"><DateInput name="assignedDate" required={!editor.edit||!!editor.defaults.assignedDate} defaultValue={editor.defaults.assignedDate} /></Field>
+          <Field label="Fecha de vencimiento"><DateInput name="date" required defaultValue={editor.defaults.date} /></Field>
+          <Field label="Hora de vencimiento"><input name="time" type="time" required defaultValue={editor.defaults.time} /></Field>
           <Field label="Prioridad"><select name="priority" defaultValue={editor.defaults.priority}>{agendaPriorities.map(value => <option key={value}>{value}</option>)}</select></Field>
           <Field label="Color"><input name="color" type="color" defaultValue={editor.defaults.color} /></Field>
           <Field label="Recordatorio"><select name="reminderDays" defaultValue={editor.defaults.reminderDays}>
@@ -144,13 +160,22 @@ export default function AgendaPage() {
             <option value="">Seleccioná un usuario</option>
             {users.filter(user => user.active || user.id === editor.defaults.responsible).map(user => <option key={user.id} value={user.id}>{user.name}{!user.active && ' (inactivo)'}</option>)}
           </select></Field></div> : <Field label="Responsable"><input value={session?.name ?? ''} readOnly /></Field>}
-          <div className="agenda-field-full"><Field label="Descripción (opcional)"><textarea name="description" rows={3} maxLength={1000} defaultValue={editor.defaults.description} /></Field></div>
+          <div className="agenda-field-full"><Field label="Descripción de tarea"><textarea name="description" rows={3} maxLength={1000} defaultValue={editor.defaults.description} /></Field></div>
+          <div className="agenda-field-full"><strong>Sistema de recompensas</strong><p className="muted">10 puntos en plazo, 5 fuera de plazo y 0 si no se cumple la consigna. El puntaje se asigna al completar la tarea.</p></div>
         </div>
         <div className="form-footer">
           <button type="button" className="button secondary" disabled={busy} onClick={() => setEditor(null)}>Cancelar</button>
           <button className="button" disabled={busy}>Guardar tarea</button>
         </div>
       </form>
+    </Modal>}
+    {completion&&<Modal title="Confirmar cumplimiento" onClose={()=>{if(!busy)setCompletion(null)}}>
+      <p>¿Se cumplió la consigna de «{completion.title}»?</p>
+      <div className="form-footer">
+        <button type="button" className="button secondary" disabled={busy} onClick={()=>setCompletion(null)}>Cancelar</button>
+        <button type="button" className="button secondary" disabled={busy} onClick={()=>void completeTask(false)}>No se cumplió</button>
+        <button type="button" className="button" disabled={busy} onClick={()=>void completeTask(true)}>Sí, se cumplió</button>
+      </div>
     </Modal>}
   </Page>
 }

@@ -7,7 +7,7 @@ import { httpsUrl } from './ecommerce'
 export interface ImportSpec { id:string;name:string;required:string[];optional:string[];admin?:boolean }
 export const importSpecs: ImportSpec[]=[
  {id:'clientes',name:'ABM Clientes',required:['Razon Social','Codigo','Condicion IVA','CUIT','Domicilio','Provincia','Vendedor','Comision'],optional:['Telefono','Mail','Condicion Pago','Lista Precios','Descuento','Forma Pago','Transporte']},
- {id:'proveedores',name:'ABM Proveedores',required:['Codigo','Razon Social','Condicion IVA'],optional:['CUIT','Rubro','Domicilio','Provincia','Telefono','Mail','Condicion Pago','Forma Pago','Transporte']},
+ {id:'proveedores',name:'ABM Proveedores',required:['Codigo','Razon Social'],optional:['Condicion IVA','CUIT','Rubro','Domicilio','Provincia','Telefono','Mail','Condicion Pago','Forma Pago','Transporte']},
  {id:'productos',name:'Artículos / SKU',required:['SKU','Descripcion','IVA'],optional:['Tipo','Rubro','Subrubro','Codigo de barras','Stock Minimo','Stock Real','Proveedor','Acepta Stock Negativo','Marca','Modelo','Utiliza variantes','Unidad','Precio','Costo','Deposito','Padre']},
  {id:'variantes',name:'Variantes',required:['SKU','Atributo','Valor'],optional:['Nombre']},
  {id:'stock',name:'Stock',required:['SKU','Deposito','Stock Real'],optional:['Motivo'],admin:true},
@@ -25,18 +25,19 @@ export const importSpecs: ImportSpec[]=[
  {id:'ecommerce',name:'E-commerce (vínculos de SKU)',required:['SKU','Plataforma','ID Externo'],optional:['Nombre','ID Variante Externa']},
 ]
 const customerHeaderLabels: Record<string,string> = {'Razon Social':'Razón Social',Codigo:'Código','Condicion IVA':'Condición IVA',Comision:'Comisión'}
-const customerHeaderKey = (value:string) => value.replace(/^\(O\)\s*/i,'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+const partyHeaderKey = (value:string) => value.trim().replace(/^\(O\)\s*|\s*\(O\)$/gi,'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 
 export function importTemplateHeaders(spec: ImportSpec) {
  const columns = [...spec.required,...spec.optional]
+ if(spec.id==='proveedores')return [...spec.required.map(header=>`${header} (O)`),...spec.optional]
  if(spec.id!=='clientes')return columns
  return [...spec.required.map(header=>`(O) ${customerHeaderLabels[header]??header}`),...spec.optional]
 }
 
 export function normalizeImportHeaders(spec: ImportSpec, headers: string[]) {
- if(spec.id!=='clientes')return headers
- const canonical = new Map([...spec.required,...spec.optional].map(header=>[customerHeaderKey(header),header]))
- const normalized = headers.map(header=>canonical.get(customerHeaderKey(header))??header)
+ if(spec.id!=='clientes'&&spec.id!=='proveedores')return headers
+ const canonical = new Map([...spec.required,...spec.optional].map(header=>[partyHeaderKey(header),header]))
+ const normalized = headers.map(header=>canonical.get(partyHeaderKey(header))??header)
  if(new Set(normalized).size!==normalized.length)throw new Error('Las columnas deben representar campos distintos.')
  return normalized
 }
@@ -74,7 +75,8 @@ function applyRows(s:State,spec:ImportSpec,rows:Record<string,string>[],role:Rol
  if(spec.id==='clientes'||spec.id==='proveedores') {
   const side=spec.id==='clientes'?'cliente':'proveedor'
   if(s.parties.some(p=>p.side===side&&p.code===r.Codigo))throw new Error('El código ya existe. La importación de altas no modifica datos existentes.')
-  const p:Party={id:uid(),side,code:r.Codigo,name:r['Razon Social'],cuit:r.CUIT||'',iva:r['Condicion IVA'],address:r.Domicilio||'',province:r.Provincia||s.settings.province,phone:r.Telefono||'',email:r.Mail||'',paymentTerms:r['Condicion Pago']||'Cuenta corriente 30 días',priceList:r['Lista Precios']?findMaster(s,'priceLists',r['Lista Precios']):'general',discount:num(r.Descuento||'0','Descuento'),seller:r.Vendedor?party(s,r.Vendedor,'proveedor').id:'',commission:num(r.Comision||'0','Comision'),paymentMethod:r['Forma Pago']||'',transport:r.Transporte||'',category:r.Rubro||''};saveParty(s,p)
+  const iva=side==='proveedor'&&(!r['Condicion IVA']?.trim()||!r.CUIT?.trim())?'Consumidor Final':r['Condicion IVA'].trim()
+  const p:Party={id:uid(),side,code:r.Codigo,name:r['Razon Social'],cuit:r.CUIT?.trim()||'',iva,address:r.Domicilio||'',province:r.Provincia||s.settings.province,phone:r.Telefono||'',email:r.Mail||'',paymentTerms:r['Condicion Pago']||'Cuenta corriente 30 días',priceList:r['Lista Precios']?findMaster(s,'priceLists',r['Lista Precios']):'general',discount:num(r.Descuento||'0','Descuento'),seller:r.Vendedor?party(s,r.Vendedor,'proveedor').id:'',commission:num(r.Comision||'0','Comision'),paymentMethod:r['Forma Pago']||'',transport:r.Transporte||'',category:r.Rubro||''};saveParty(s,p)
  } else if(spec.id==='productos') {
   if(s.products.some(p=>p.sku===r.SKU))throw new Error('El SKU ya existe. Usá Stock o Precios para actualizarlo.')
   if(!taxRates.includes(r.IVA))throw new Error('IVA: alícuota no reconocida.')

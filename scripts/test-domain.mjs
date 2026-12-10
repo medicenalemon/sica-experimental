@@ -1789,16 +1789,48 @@ test('agenda reminders follow the configured calendar days and preserve old task
 test('agenda saves deadlines, title, color and priority while accepting older records',()=>{
  const {agendaTasks,agendaStatus,saveAgendaTask}=require(join(dir,'agenda.js'))
  const state=initialState(),actor={userId:'admin',name:'Administrador',role:'Administrador General',permissions:[]}
- const task={name:'Inventario',title:'Cierre de stock',description:'Contar unidades',date:'2026-12-03',time:'09:15',priority:'Alta',color:'#c2410c',responsible:'admin',reminderDays:1}
+ const task={name:'Inventario',title:'Cierre de stock',description:'Contar unidades',assignedDate:'2026-12-02',date:'2026-12-03',time:'09:15',priority:4,color:'#c2410c',responsible:'admin',reminderDays:1}
  saveAgendaTask(state,actor,task)
  const [stored]=agendaTasks(state,actor)
- for(const key of ['name','title','time','priority','color'])assert.equal(stored[key],task[key])
+ for(const key of ['name','title','assignedDate','time','priority','color'])assert.equal(stored[key],task[key])
  assert.equal(agendaStatus(stored,task.date,'09:14'),'Vence hoy')
  assert.equal(agendaStatus(stored,task.date,'09:16'),'Vencida')
  assert.throws(()=>saveAgendaTask(state,actor,{...task,time:'24:00'}),/hora límite/)
  assert.throws(()=>saveAgendaTask(state,actor,{...task,priority:'Urgente'}),/prioridad/)
+ assert.throws(()=>saveAgendaTask(state,actor,{...task,priority:6}),/prioridad/)
+ assert.throws(()=>saveAgendaTask(state,actor,{...task,assignedDate:'2026-12-04'}),/asignación/)
  assert.throws(()=>saveAgendaTask(state,actor,{...task,color:'orange'}),/color/)
  assert.equal(agendaTasks(state,actor).length,1)
+ state.masters.agenda.push(...['Baja','Media','Alta'].map(priority=>({id:priority,priority,responsible:'admin'})))
+ assert.deepEqual(agendaTasks(state,actor).slice(1).map(item=>item.priority),[1,3,5])
+})
+
+test('agenda rewards score local deadlines, stay with the assignee and record a milestone once',()=>{
+ const {saveAgendaTask,setAgendaTaskStatus,agendaRewardTotals,acknowledgeAgendaReward}=require(join(dir,'agenda.js'))
+ const state=initialState(),admin={userId:'admin',name:'Administrador',role:'Administrador General',permissions:[]}
+ const employee={userId:'employee',name:'Empleado',role:'Personalizado',permissions:[]}
+ state.masters.users.push({id:employee.userId,name:employee.name,active:true})
+ state.settings.agendaReward={points:15,prize:'Chocolate'}
+ const task={name:'Tarea',description:'Consigna',assignedDate:'2026-12-09',date:'2026-12-10',time:'09:00',priority:5,responsible:employee.userId,reminderDays:0}
+ for(let index=0;index<3;index++)saveAgendaTask(state,admin,{...task,name:`Tarea ${index}`})
+ const [first,second,third]=state.masters.agenda
+ const onTime=new Date('2026-12-10T12:00:59Z'), late=new Date('2026-12-10T12:01:00Z')
+ setAgendaTaskStatus(state,admin,first.id,1,true,true,onTime)
+ setAgendaTaskStatus(state,employee,second.id,1,true,true,late)
+ setAgendaTaskStatus(state,employee,third.id,1,true,false,onTime)
+ assert.deepEqual(state.masters.agenda.map(item=>item.rewardPoints),[10,5,0])
+ assert.throws(()=>saveAgendaTask(state,admin,{...task,time:'08:00'},{id:first.id,version:2}),/vencimiento evaluado/)
+ assert.equal(agendaRewardTotals(state,employee)[0].points,15)
+ const [notice]=state.agendaRewardNotices
+ assert.equal(notice.userId,employee.userId)
+ assert.throws(()=>acknowledgeAgendaReward(state,admin,notice.id),/no está disponible/)
+ acknowledgeAgendaReward(state,employee,notice.id)
+ setAgendaTaskStatus(state,employee,second.id,2,false)
+ assert.equal(agendaRewardTotals(state,employee)[0].points,10)
+ setAgendaTaskStatus(state,employee,second.id,3,true,true,late)
+ assert.equal(state.agendaRewardNotices.length,1)
+ assert.equal(notice.seen,true)
+ validateState(JSON.parse(JSON.stringify(state)))
 })
 
 test('free-text CUIT is accepted on counterparties and archive preserves their historical movements',()=>{
@@ -1849,8 +1881,14 @@ test('customer imports require eight columns, accept a text CUIT and allow zero 
 
 test('supplier imports retain optional CUIT and validate deposits and HTTPS images by SKU',()=>{
  const state=fixture(),run=(id,rows)=>processImport(state,importSpecs.find(spec=>spec.id===id),rows,'Administrador General',true)
- assert.deepEqual(run('proveedores',[{__row:'2',Codigo:'PRO-IMPORT', 'Razon Social':'Proveedor importado','Condicion IVA':'Responsable Inscripto'}]).errors,[])
- assert.equal(state.parties.find(item=>item.code==='PRO-IMPORT').cuit,'')
+ assert.deepEqual(run('proveedores',[
+  {__row:'2',Codigo:'PRO-IMPORT','Razon Social':'Proveedor sin CUIT','Condicion IVA':'Responsable Inscripto'},
+  {__row:'3',Codigo:'PRO-IMPORT-B','Razon Social':'Proveedor sin IVA',CUIT:'20304567891'},
+  {__row:'4',Codigo:'PRO-IMPORT-C','Razon Social':'Proveedor mínimo'},
+  {__row:'5',Codigo:'PRO-IMPORT-D','Razon Social':'Proveedor con ambos',CUIT:'20304567892','Condicion IVA':'Responsable Inscripto'},
+ ]).errors,[])
+ const suppliers=state.parties.filter(item=>item.code.startsWith('PRO-IMPORT'))
+ assert.deepEqual(suppliers.map(({cuit,iva})=>[cuit,iva]),[['','Consumidor Final'],['20304567891','Consumidor Final'],['','Consumidor Final'],['20304567892','Responsable Inscripto']])
  assert.deepEqual(run('depositos',[{__row:'2',Nombre:'Depósito de inspección',Sucursal:'central'}]).errors,[])
  assert.equal(state.masters.deposits.find(item=>item.name==='Depósito de inspección').branchId,'central')
  const images=run('imagenes',[{__row:'2',SKU:'REM-M-NEG',URL:'https://example.com/rem.jpg'},{__row:'3',SKU:'REM-M-NEG',URL:'http://example.com/rem.jpg'}])

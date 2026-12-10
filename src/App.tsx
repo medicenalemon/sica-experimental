@@ -45,7 +45,8 @@ import TaskRoulettePage from '@/pages/gestion/TaskRoulettePage'
 import ModulePage, { NotFound } from '@/pages/gestion/ModulePage'
 import { importSpecs } from '@/domain/imports'
 import { modules } from '@/domain/modules'
-import { agendaPath, taskRoulettePath } from '@/domain/agenda'
+import { agendaPath, agendaRewardsPath, taskRoulettePath } from '@/domain/agenda'
+import AgendaRewardsPage from './pages/gestion/AgendaRewardsPage'
 
 function LegacyRoute({to}:{to:string}) {
  const {search,hash}=useLocation()
@@ -63,6 +64,7 @@ export default function App() {
  <Route path={recycleBinPath} element={<RecycleBinPage/>}/>
  <Route path={agendaPath} element={<AgendaPage/>}/>
  <Route path={taskRoulettePath} element={<TaskRoulettePage/>}/>
+ <Route path={agendaRewardsPath} element={<AgendaRewardsPage/>}/>
  <Route path="/herramientas/agenda" element={<LegacyRoute to={agendaPath}/>}/>
  <Route path="/herramientas/ruleta-tareas" element={<LegacyRoute to={taskRoulettePath}/>}/>
  {(['cliente','proveedor'] as Side[]).map(side=>{const base=side==='cliente'?'/clientes':'/proveedores';return <Route key={side}><Route path={base} element={<PartiesPage side={side}/>}/><Route path={`${base}/alta`} element={<PartiesPage key={`${side}-form`} side={side} form/>}/><Route path={`${base}/cuenta-corriente`} element={<CurrentAccount side={side}/>}/><Route path={`${base}/notas`} element={<DocumentsPage side={side} kind="credito" notes/>}/></Route>})}

@@ -3,9 +3,16 @@ import type { Master, Session, State } from './types'
 
 export const agendaPath = '/administracion/agenda'
 export const taskRoulettePath = '/administracion/ruleta-tareas'
+export const agendaRewardsPath = '/administracion/recompensas'
+export const productionTasksPath = '/produccion/tareas'
 export const agendaRemindersPath = `${agendaPath}?vista=avisos`
-export const agendaPriorities = ['Baja', 'Media', 'Alta'] as const
+export const agendaPriorities = [1, 2, 3, 4, 5] as const
 export type AgendaPriority = typeof agendaPriorities[number]
+const legacyPriorities = { Baja: 1, Media: 3, Alta: 5 } as const
+
+export interface AgendaRewardConfig { points: number; prize: string }
+export interface AgendaRewardNotice extends AgendaRewardConfig { id: string; userId: string; seen?: true }
+export const defaultAgendaReward: Readonly<AgendaRewardConfig> = { points: 50, prize: 'Chocolate' }
 export const agendaColors = [
   { value:'#2563eb', label:'Azul' }, { value:'#7c3aed', label:'Violeta' },
   { value:'#db2777', label:'Rosa' }, { value:'#c2410c', label:'Naranja' },
@@ -22,6 +29,7 @@ export interface AgendaTaskInput {
   name: string
   title: string
   description: string
+  assignedDate: string
   date: string
   time: string
   priority: AgendaPriority
@@ -34,14 +42,26 @@ export interface AgendaTask extends AgendaTaskInput {
   id: string
   version: number
   completed: boolean
+  completedAt?: string
+  rewardPoints?: number
 }
 
 // The first Agenda release sent only a name and a date.
-export type AgendaSaveInput = Omit<AgendaTaskInput, 'title' | 'time' | 'priority' | 'color'> &
-  Partial<Pick<AgendaTaskInput, 'title' | 'time' | 'priority' | 'color'>>
+export type AgendaSaveInput = Omit<AgendaTaskInput, 'title' | 'time' | 'priority' | 'color' | 'assignedDate'> &
+  Partial<Pick<AgendaTaskInput, 'title' | 'time' | 'color' | 'assignedDate'>> & { priority?: AgendaPriority | keyof typeof legacyPriorities }
 
-function isPriority(value: unknown): value is AgendaPriority {
-  return agendaPriorities.some(priority => priority === value)
+function readPriority(value: unknown): AgendaPriority | undefined {
+  if (agendaPriorities.some(priority => priority === value)) return value as AgendaPriority
+  if (typeof value === 'string' && Object.hasOwn(legacyPriorities, value)) return legacyPriorities[value as keyof typeof legacyPriorities]
+}
+
+const localAgendaTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone:'America/Argentina/Tucuman', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23',
+})
+
+export function agendaDateTime(now: Date) {
+  const parts = Object.fromEntries(localAgendaTime.formatToParts(now).map(({type,value}) => [type,value]))
+  return {day:`${parts.year}-${parts.month}-${parts.day}`, time:`${parts.hour}:${parts.minute}`}
 }
 
 function isColor(value: unknown): value is string {
@@ -66,13 +86,16 @@ export function agendaTasks(state: State, actor: Session | null): AgendaTask[] {
       name: String(item.name || ''),
       title: String(item.title || item.name || ''),
       description: String(item.description || ''),
+      assignedDate: isCalendarDate(item.assignedDate) ? item.assignedDate : '',
       date: isCalendarDate(item.date) ? item.date : '',
       time: isTime(item.time) ? item.time : '23:59',
-      priority: isPriority(item.priority) ? item.priority : 'Media',
+      priority: readPriority(item.priority) ?? 3,
       color: isColor(item.color) ? item.color : agendaColors[0].value,
       reminderDays: Number(item.reminderDays || 0),
       responsible: String(item.responsible || ''),
       completed: item.status === 'Completada',
+      completedAt: typeof item.completedAt === 'string' ? item.completedAt : undefined,
+      rewardPoints: typeof item.rewardPoints === 'number' ? item.rewardPoints : undefined,
     }))
 }
 
@@ -116,14 +139,22 @@ export function saveAgendaTask(state: State, actor: Session, input: AgendaSaveIn
   }
   const title = input.title ?? String(current?.title || input.name)
   const time = input.time ?? (isTime(current?.time) ? current.time : '23:59')
-  const priority = input.priority ?? (isPriority(current?.priority) ? current.priority : 'Media')
+  const priority = input.priority === undefined ? readPriority(current?.priority) ?? 3 : readPriority(input.priority)
   const color = input.color ?? (isColor(current?.color) ? current.color : agendaColors[0].value)
+  const assignedDate = input.assignedDate ?? (isCalendarDate(current?.assignedDate) ? current.assignedDate : '')
   if (typeof title !== 'string' || title.trim().length > 120) throw new Error('El título admite hasta 120 caracteres.')
   if (!isTime(time)) throw new Error('Ingresá una hora límite válida.')
-  if (!isPriority(priority)) throw new Error('Seleccioná una prioridad válida.')
+  if (priority === undefined) throw new Error('Seleccioná una prioridad del 1 al 5.')
   if (!isColor(color)) throw new Error('Seleccioná un color válido.')
   if (!isCalendarDate(input.date) || !agendaReminderOptions.some(option => option.days === input.reminderDays)) {
     throw new Error('Ingresá un vencimiento válido y seleccioná cuándo mostrar el recordatorio.')
+  }
+  if (assignedDate !== '' && (!isCalendarDate(assignedDate) || assignedDate > input.date)) {
+    throw new Error('La fecha de asignación debe ser válida y anterior o igual al vencimiento.')
+  }
+  if (current?.status === 'Completada' && (current.responsible !== input.responsible ||
+    current.rewardPoints!==undefined && (current.date!==input.date || current.time!==time))) {
+    throw new Error('Reabrí la tarea antes de cambiar su responsable o el vencimiento evaluado.')
   }
   if (actor.role !== 'Administrador General' && input.responsible !== actor.userId) {
     throw new Error('Tu perfil puede asignar tareas a tu propio usuario.')
@@ -136,6 +167,7 @@ export function saveAgendaTask(state: State, actor: Session, input: AgendaSaveIn
     name: input.name.trim(),
     title: title.trim() || input.name.trim(),
     description: input.description.trim(),
+    assignedDate,
     date: input.date,
     time,
     priority,
@@ -147,9 +179,70 @@ export function saveAgendaTask(state: State, actor: Session, input: AgendaSaveIn
   else state.masters.agenda.push({ ...fields, id: uid(), version: 1, status: 'Pendiente' })
 }
 
-export function setAgendaTaskStatus(state: State, actor: Session, id: string, version: number, completed: boolean): void {
+function agendaPointsFor(state:State,userId:string) {
+  return state.masters.agenda.reduce((total,task) => total + (task.responsible===userId && task.status==='Completada' ? Number(task.rewardPoints ?? 0) : 0),0)
+}
+
+export function agendaRewardTotals(state:State,actor:Session|null) {
+  return actor ? state.masters.users.filter(user=>user.id===actor.userId||actor.role==='Administrador General')
+    .map(user=>({id:user.id,name:String(user.name),points:agendaPointsFor(state,user.id)}))
+    .sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name,'es-AR')) : []
+}
+
+export function setAgendaTaskStatus(state: State, actor: Session, id: string, version: number, completed: boolean, fulfilled?: boolean, now = new Date()): void {
   const task = editableTask(state, actor, id, version)
-  if (typeof completed !== 'boolean') throw new Error('El estado de la tarea no es válido.')
+  if (typeof completed !== 'boolean' || (fulfilled !== undefined && (!completed || typeof fulfilled !== 'boolean'))) throw new Error('El estado de la tarea no es válido.')
+  if ((task.status === 'Completada') === completed) throw new Error('La tarea ya tiene ese estado.')
   task.status = completed ? 'Completada' : 'Pendiente'
   task.version = version + 1
+  if (!completed) {
+    delete task.completedAt
+    delete task.rewardPoints
+    return
+  }
+  task.completedAt = now.toISOString()
+  const {day,time} = agendaDateTime(now)
+  if (fulfilled === undefined) return
+  const onTime = isCalendarDate(task.date) && (day < task.date || (day === task.date && time <= (isTime(task.time) ? task.time : '23:59')))
+  task.rewardPoints = fulfilled ? (onTime ? 10 : 5) : 0
+  const userId = String(task.responsible || '')
+  const goal = state.settings.agendaReward ?? defaultAgendaReward
+  if (userId && task.rewardPoints > 0 && agendaPointsFor(state,userId) >= goal.points &&
+    !state.agendaRewardNotices?.some(notice=>notice.userId===userId&&notice.points===goal.points&&notice.prize===goal.prize)) {
+    ;(state.agendaRewardNotices ??= []).push({id:uid(),userId,...goal})
+  }
+}
+
+export function acknowledgeAgendaReward(state:State,actor:Session,id:string) {
+  const notice=state.agendaRewardNotices?.find(item=>item.id===id&&item.userId===actor.userId&&!item.seen)
+  if (!notice) throw new Error('El aviso de recompensa no está disponible para tu usuario.')
+  notice.seen=true
+}
+
+export function validateAgendaRewardConfig(config:AgendaRewardConfig) {
+  if (!config || !Number.isSafeInteger(config.points) || config.points<1 || typeof config.prize!=='string' ||
+    !config.prize.trim() || config.prize.length>100) throw new Error('Ingresá una meta en puntos enteros y un premio de hasta 100 caracteres.')
+}
+
+export function validateAgendaRewards(state:State) {
+  if (state.settings.agendaReward!==undefined) validateAgendaRewardConfig(state.settings.agendaReward)
+  if (state.agendaRewardNotices!==undefined) {
+    if (!Array.isArray(state.agendaRewardNotices)) throw new Error('El historial de recompensas es inválido.')
+    const ids=new Set<string>()
+    for (const notice of state.agendaRewardNotices) {
+      validateAgendaRewardConfig(notice)
+      if (typeof notice.id!=='string'||!notice.id||ids.has(notice.id)||typeof notice.userId!=='string'||!notice.userId||
+        (notice.seen!==undefined&&notice.seen!==true)) throw new Error('El historial de recompensas es inválido.')
+      ids.add(notice.id)
+    }
+  }
+  for (const task of state.masters.agenda) {
+    if (task.assignedDate!==undefined&&task.assignedDate!==''&&(!isCalendarDate(task.assignedDate)||!isCalendarDate(task.date)||task.assignedDate>task.date)) {
+      throw new Error('La fecha de asignación de una tarea es inválida.')
+    }
+    if (task.completedAt!==undefined&&(task.status!=='Completada'||typeof task.completedAt!=='string'||!Number.isFinite(Date.parse(task.completedAt))) ||
+      task.rewardPoints!==undefined&&(![0,5,10].some(points=>points===task.rewardPoints)||!task.completedAt)) {
+      throw new Error('El puntaje de una tarea es inválido.')
+    }
+  }
 }

@@ -132,6 +132,7 @@ export interface Audit { id: string; at: string; user: string; action: string; d
 export interface ImportRun { id: string; at: string; name: string; type: string; total: number; ok: number; errors: { row: number; field: string; message: string }[]; user: string }
 export interface Settings {accountingCloseId?:string;
   invoiceTemplate?:import('./invoice-template').InvoiceTemplate;
+  agendaReward?:import('./agenda').AgendaRewardConfig;
   exerciseHistory?:{start:string;end:string}[];
   name: string; cuit: string; iva: string; province: string; address: string; industry: string;
   legalForm?:string; iibbRegistration?:string; activityStart?:string;
@@ -139,6 +140,7 @@ export interface Settings {accountingCloseId?:string;
   onboarding: boolean; accountMap: Record<string, string>; accountingStandard: string;
 }
 export interface State {
+  agendaRewardNotices?:import('./agenda').AgendaRewardNotice[];
   retiredDocumentSequences?:Record<string,number>;
   recycleBin?:import('./recycle-bin').RecycleEntry[];
   recycleBinNeedsCleanup?:true;
