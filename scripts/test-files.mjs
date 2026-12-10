@@ -35,6 +35,8 @@ const {createDocument}=await import(pathToFileURL(join(dir,'engine.mjs')).href)
 const {buildFiscalRequest,numberedRequest}=await import(pathToFileURL(join(dir,'fiscal.mjs')).href)
 const {fiscalPrintModel}=await import(pathToFileURL(join(dir,'fiscal-print.mjs')).href)
 const {buildFiscalPdf,invoiceExamplePdfFile}=await import(pathToFileURL(join(dir,'fiscal-pdf.mjs')).href)
+const {buildCommercialPdf}=await import(pathToFileURL(join(dir,'commercial-pdf.mjs')).href)
+const {recycleDocument,recycleEntryDetails}=await import(pathToFileURL(join(dir,'recycle-bin.mjs')).href)
 const statementDomain=await import(pathToFileURL(join(dir,'financial-statements.mjs')).href),statementFiles=await import(pathToFileURL(join(dir,'statement-files.mjs')).href)
 const inflationModel=await import(pathToFileURL(join(dir,'reexpression.mjs')).href),inflationFiles=await import(pathToFileURL(join(dir,'reexpression-files.mjs')).href),{reexpressionFixture}=await import('./reexpression-fixture.mjs')
 const inventoryRecoveryModel=await import(pathToFileURL(join(dir,'inventory-recoverability.mjs')).href),inventoryRecoveryFiles=await import(pathToFileURL(join(dir,'inventory-recoverability-files.mjs')).href)
@@ -186,7 +188,6 @@ test('the configurable invoice example uses the real PDF with no fabricated auth
  assert.ok(!result.stdout.includes('12345678901234'))
 })
 test('internal invoice PDFs retain line items, totals and the end of long documents',async()=>{
- const {buildCommercialPdf}=await import(pathToFileURL(join(dir,'commercial-pdf.mjs')).href)
  const {s,request}=printFixture('A',66)
  const document=s.documents.find(d=>d.id===request.documentId)
  document.observations='Observación completa de la copia interna'
@@ -210,6 +211,28 @@ test('classic payroll PDF keeps pay and deductions in one table, net in words, s
  assert.ok(long.getNumberOfPages()>1);assert.ok(longText.includes('Concepto adicional 36'));assert.ok(longText.includes('Neto a cobrar'))
 })
 function receiptFileFixture(){return receiptPrintFixture({initialState,loadTextileDemo,...receiptEngine})}
+test('recycled invoice and receipt produce the same complete PDFs after catalogue changes',async()=>{
+ const f=receiptPrintFixture({initialState,loadTextileDemo,...receiptEngine},'2026-10-18',false)
+ const receipt=f.post(f.receiptInput),{state,invoice}=f
+ const actor={userId:'admin',name:'Administrador',role:'Administrador General',permissions:[]}
+ const now=Date.parse('2026-10-18T12:00:00Z')
+ const pdfBytes=pdf=>{
+  pdf.setCreationDate(new Date(now))
+  pdf.setFileId('0123456789ABCDEF0123456789ABCDEF')
+  return Buffer.from(pdf.output('arraybuffer'))
+ }
+ const originalInvoice=pdfBytes(await buildCommercialPdf(state,invoice,receiptFonts))
+ const originalReceipt=pdfBytes(await receiptPdf.buildReceiptPdf(receiptPrint.receiptPrintModel(state,receipt.id),receiptFonts))
+ recycleDocument(state,actor,receipt.id,now)
+ recycleDocument(state,actor,invoice.id,now)
+ f.customer.name='Contraparte posterior'
+ state.settings.name='Empresa posterior'
+ state.products.find(product=>product.id===invoice.lines[0].productId).sku='SKU-POSTERIOR'
+ const details=kind=>recycleEntryDetails(state,actor,state.recycleBin.find(entry=>entry.kind===kind).id,now)
+ const invoiceDetails=details('factura-venta'),receiptDetails=details('cobro')
+ assert.deepEqual(pdfBytes(await buildCommercialPdf(state,invoiceDetails.entry.operation.documents[0],receiptFonts,invoiceDetails.preview.context)),originalInvoice)
+ assert.deepEqual(pdfBytes(await receiptPdf.buildReceiptPdf(receiptDetails.preview.model,receiptFonts)),originalReceipt)
+})
 test('receipt PDF preserves original mixed collection and supplier payment methods, Unicode labels and exact applications',async()=>{
  const f=receiptFileFixture()
  for(const [document,expected]of [[f.receipt,['RECIBO DE COBRO','Comercio Núñez y Peña SRL','José Colombres 456','CH-TERC-Ñ-001','Titular Núñez de ensayo','CUPÓN-Ñ-003','CERT-IIBB-004','Ingresos Brutos','Tucumán','90,00 ARS','70,00 ARS','20,00 ARS']],[f.payment,['ORDEN DE PAGO','Proveedor Textil Ñandú SA','CH-PROP-002','Propio','CERT-GAN-002','Ganancias','70,00 ARS','60,00 ARS','10,00 ARS']]]){

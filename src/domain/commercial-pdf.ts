@@ -1,4 +1,6 @@
 import { dateLabel, money } from './constants'
+import { commercialPrintContext } from './commercial-print-context'
+import type { CommercialPrintContext } from './commercial-print-context'
 import { lineTotals } from './engine'
 import { createReceiptPdfDocument, receiptPdfLines } from './receipt-pdf'
 import type { ReceiptFonts } from './receipt-pdf'
@@ -8,13 +10,12 @@ import type { Document, State } from './types'
 const titles = {factura:'Factura',credito:'Nota de crédito',debito:'Nota de débito'} as const
 const numberFormat=new Intl.NumberFormat('es-AR',{maximumFractionDigits:6})
 
-export async function buildCommercialPdf(state:State,document:Document,fonts?:ReceiptFonts) {
+export async function buildCommercialPdf(state:State,document:Document,fonts?:ReceiptFonts,context:CommercialPrintContext=commercialPrintContext(state,document)) {
  const doc=await createReceiptPdfDocument(fonts)
  const margin=12,width=186,bottom=273
  const title=titles[document.kind as keyof typeof titles]??'Comprobante'
  const banner='COPIA INTERNA - SIN VALIDEZ FISCAL'
- const company=document.taxIdentity?.company??state.settings
- const party=document.taxIdentity?.counterparty??state.parties.find(p=>p.id===document.partyId)
+ const {company,party,lineSkus}=context
  const original=document.side==='proveedor'?supplierOriginal(state,document.id):undefined
  let y=0
 
@@ -101,9 +102,8 @@ export async function buildCommercialPdf(state:State,document:Document,fonts?:Re
  if(document.lines.length){
   ensure(25)
   tableHeader()
-  const products=new Map(state.products.map(product=>[product.id,product.sku]))
-  for(const line of document.lines){
-   const sku=products.get(line.productId)
+  for(const [index,line] of document.lines.entries()){
+   const sku=lineSkus[index]
    tableLine([[sku,line.description,line.unit].filter(Boolean).join(' / '),numberFormat.format(line.quantity),money(line.price),numberFormat.format(line.discount),line.tax,money(lineTotals(line,document.letter).total)])
   }
   y+=8

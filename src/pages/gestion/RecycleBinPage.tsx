@@ -2,10 +2,11 @@ import {dateLabel,dateTimeLabel,money,parseCalendarDate} from '@/domain/constant
 import { useEffect, useRef, useState } from 'react'
 import { Eye, Inbox, RotateCcw } from 'lucide-react'
 import { Hint, Modal, Panel } from '@/components/gestion/UI'
-import { recycleBinPath, recycleEntryExpiresAt } from '@/domain/recycle-bin'
-import type {RecycleEntryDetails} from '@/domain/recycle-bin'
+import { recycleBinPath, recycleEntryExpiresAt, recycleOperationSummary } from '@/domain/recycle-bin'
+import type {RecycleEntry,RecycleEntryDetails} from '@/domain/recycle-bin'
 import { useRecycleBin } from '@/hooks/useRecycleBin'
 import { useStore } from '@/state/context'
+import CommercialDocumentPreview from './CommercialDocumentPreview'
 
 const entryTypes = { cliente: 'Cliente', proveedor: 'Proveedor', cheque: 'Cheque', 'factura-venta': 'Factura de venta', 'factura-compra': 'Factura de proveedor', cobro: 'Cobro', pago: 'Pago', transferencia: 'Transferencia de caja' }
 const fieldLabels:Record<string,string>={id:'Identificador',name:'Nombre',number:'Número',code:'Código',kind:'Tipo',date:'Fecha',due:'Vencimiento',side:'Contraparte',branchId:'Sucursal',partyId:'Contraparte',tax:'IVA',net:'Neto',vat:'IVA',total:'Total',lines:'Renglones',payments:'Medios de pago',allocations:'Aplicaciones',observations:'Observaciones',responsible:'Responsable',productId:'Artículo',description:'Descripción',quantity:'Cantidad',unit:'Unidad',price:'Precio',discount:'Descuento',amount:'Importe',accountId:'Cuenta contable',debit:'Debe',credit:'Haber',treasuryId:'Cuenta de tesorería',documentId:'Comprobante',sourceId:'Origen',receiptId:'Cobro asociado',paymentId:'Pago asociado',reference:'Referencia',concept:'Concepto',method:'Medio',cuit:'CUIT',iva:'Condición IVA',address:'Domicilio',province:'Provincia',phone:'Teléfono',email:'Correo electrónico',paymentTerms:'Condición de pago',holder:'Titular',bank:'Banco',issued:'Fecha de emisión',reason:'Motivo',status:'Estado',before:'Estado anterior',after:'Estado registrado'}
@@ -46,11 +47,11 @@ function EntryDetails({details}:{details:RecycleEntryDetails}) {
 }
 
 export default function RecycleBinPage() {
- const { busy, revision, transact, readRecycleEntry } = useStore()
+ const { busy, data, revision, transact, readRecycleEntry } = useStore()
  const { entries, needsCleanup } = useRecycleBin()
  const attemptedRevision = useRef<number | null>(null)
  const detailRequest=useRef(0)
- const [detail,setDetail]=useState<{id:string;label:string;details?:RecycleEntryDetails;error?:string}|null>(null)
+ const [detail,setDetail]=useState<{id:string;label:string;details?:RecycleEntryDetails;error?:string;showDocument:boolean}|null>(null)
 
  useEffect(() => {
   if (!needsCleanup) {
@@ -62,17 +63,22 @@ export default function RecycleBinPage() {
   void transact(recycleBinPath, 'Limpiar papelera', '', { type: 'recycle.purge' })
  }, [busy, needsCleanup, revision, transact])
 
- async function openDetail(id:string,label:string) {
+ async function openDetail(entry:RecycleEntry,showDocument=false) {
+  const {id,label}=entry
   const request=++detailRequest.current
-  setDetail({id,label})
+  setDetail({id,label,showDocument})
   try{
    const details=await readRecycleEntry(id)
-   if(detailRequest.current===request)setDetail({id,label,details})
+   if(detailRequest.current===request)setDetail({id,label,details,showDocument})
   }catch(cause){
-   if(detailRequest.current===request)setDetail({id,label,error:cause instanceof Error?cause.message:'No se pudo consultar el detalle.'})
+   if(detailRequest.current===request)setDetail({id,label,showDocument,error:cause instanceof Error?cause.message:'No se pudo consultar el detalle.'})
   }
  }
  function closeDetail(){detailRequest.current++;setDetail(null)}
+ const activeDetail=detail&&entries.some(entry=>entry.id===detail.id)?detail:null
+ const detailEntry=activeDetail?.details?.entry
+ const document=detailEntry&&'operation' in detailEntry?detailEntry.operation?.documents[0]:undefined
+ const preview=activeDetail?.details?.preview
 
  return <div className="page-container erp-page recycle-bin-page">
   <header className="page-heading">
@@ -84,16 +90,23 @@ export default function RecycleBinPage() {
   <Hint>La papelera permite restaurar clientes, proveedores, cheques sin aplicación, facturas, cobros, pagos y transferencias de caja. Los elementos vencidos se quitan automáticamente al abrir esta sección.</Hint>
   <Panel title="Tus elementos eliminados">
    <p className="muted recycle-bin-count" aria-live="polite">{entries.length} {entries.length === 1 ? 'registro' : 'registros'}</p>
-   {entries.length ? <div className="table-scroll">
-    <table className="erp-table" aria-label="Tus elementos eliminados">
-     <thead><tr><th>Elemento</th><th>Tipo</th><th>Fecha de eliminación</th><th>Disponible hasta</th><th>Acciones</th></tr></thead>
-     <tbody>{entries.sort((a,b) => b.deletedAt - a.deletedAt).map(entry => <tr key={entry.id}>
-      <td>{entry.label}</td>
-      <td>{entryTypes[entry.kind]}</td>
-      <td>{dateTimeLabel(entry.deletedAt)}</td>
-      <td>{dateTimeLabel(recycleEntryExpiresAt(entry))}</td>
+   {entries.length ? <div className="table-scroll recycle-bin-table-scroll" tabIndex={0} role="region" aria-label="Elementos eliminados">
+    <table className="erp-table recycle-bin-table" aria-label="Tus elementos eliminados">
+     <thead><tr><th scope="col">Comprobante / elemento</th><th scope="col">Tipo</th><th scope="col">Cliente / proveedor</th><th scope="col">Monto original</th><th scope="col">Fecha de eliminación</th><th scope="col">Disponible hasta</th><th scope="col">Acciones</th></tr></thead>
+     <tbody>{entries.sort((a,b) => b.deletedAt - a.deletedAt).map(entry => {
+      const summary='partyId' in entry?{}:'cheque' in entry?{amount:entry.cheque.amount}:recycleOperationSummary(data,entry)
+      return <tr key={entry.id}>
+      <td className="recycle-bin-reference">{entry.label}</td>
+      <td className="recycle-bin-kind">{entryTypes[entry.kind]}</td>
+      <td className="recycle-bin-party">{summary.partyName||'—'}</td>
+      <td className="numeric">{summary.amount===undefined?'—':money(summary.amount)}</td>
+      <td className="recycle-bin-date">{dateTimeLabel(entry.deletedAt)}</td>
+      <td className="recycle-bin-date">{dateTimeLabel(recycleEntryExpiresAt(entry))}</td>
       <td><div className="actions recycle-bin-actions">
-       <button type="button" className="button secondary small" aria-label={`Detalle de ${entry.label}`} onClick={()=>void openDetail(entry.id,entry.label)}>
+       {summary.hasDocument&&<button type="button" className="button secondary small" aria-label={`Comprobante ${entry.label}`} onClick={()=>void openDetail(entry,true)}>
+        <Eye size={14} aria-hidden="true"/>Comprobante
+       </button>}
+       <button type="button" className="button secondary small" aria-label={`Detalle de ${entry.label}`} onClick={()=>void openDetail(entry)}>
         <Eye size={14} aria-hidden="true"/>Detalle
        </button>
        <button type="button" className="button secondary small" aria-label={`Restaurar ${entry.label}`} disabled={busy}
@@ -101,13 +114,20 @@ export default function RecycleBinPage() {
         <RotateCcw size={14} aria-hidden="true"/>Restaurar
        </button>
       </div></td>
-     </tr>)}</tbody>
+     </tr>})}</tbody>
     </table>
    </div> : <div className="empty-state"><Inbox size={36} aria-hidden="true"/><h3>Todavía no hay registros.</h3></div>}
   </Panel>
-  {detail&&entries.some(entry=>entry.id===detail.id)&&<Modal title={`Detalle · ${detail.label}`} onClose={closeDetail}>
-   {detail.error?<p className="form-error" role="alert">{detail.error}</p>:detail.details?<EntryDetails details={detail.details}/>:<p role="status">Consultando detalle…</p>}
-   <div className="form-footer"><button type="button" className="button secondary" onClick={closeDetail}>Cerrar</button></div>
-  </Modal>}
+  {activeDetail&&(activeDetail.showDocument&&document&&preview
+   ?<CommercialDocumentPreview document={document} state={data} recycled={preview} onClose={()=>setDetail({...activeDetail,showDocument:false})}/>
+   :<Modal title={`${activeDetail.showDocument?'Comprobante':'Detalle'} · ${activeDetail.label}`} onClose={closeDetail}>
+    {document&&preview&&<div className="recycle-detail-actions">
+     <button type="button" className="button secondary small" onClick={()=>setDetail({...activeDetail,showDocument:true})}>
+      <Eye size={14} aria-hidden="true"/>Ver comprobante original
+     </button>
+    </div>}
+    {activeDetail.error?<p className="form-error" role="alert">{activeDetail.error}</p>:activeDetail.details?<EntryDetails details={activeDetail.details}/>:<p role="status">Consultando comprobante y detalle…</p>}
+    <div className="form-footer"><button type="button" className="button secondary" onClick={closeDetail}>Cerrar</button></div>
+   </Modal>)}
  </div>
 }

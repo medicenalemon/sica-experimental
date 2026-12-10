@@ -3,10 +3,11 @@ import { PdfDownload, PdfPreview } from '@/components/gestion/PdfPreview'
 import { usePdfFile } from '@/components/gestion/usePdfFile'
 import { Field, Modal } from '@/components/gestion/UI'
 import { fiscalRecordLabel } from '@/domain/fiscal'
+import type { RecycleDocumentPreview } from '@/domain/recycle-bin'
 import type { Document, State } from '@/domain/types'
 import ApprovedFiscalPdf from './ApprovedFiscalPdf'
 
-export default function CommercialDocumentPreview({document,state,onClose}:{document:Document;state:State;onClose:()=>void}) {
+export default function CommercialDocumentPreview({document,state,onClose,recycled}:{document:Document;state:State;onClose:()=>void;recycled?:RecycleDocumentPreview}) {
  const receipt=document.kind==='cobro'||document.kind==='pago'
  const records=(document.fiscalHistory??(document.fiscal?[document.fiscal]:[]))
   .filter(record=>record.state==='aprobado')
@@ -20,21 +21,24 @@ export default function CommercialDocumentPreview({document,state,onClose}:{docu
     <option value="interno">Copia interna</option>
    </select>
   </Field>}
-  {approved?<ApprovedFiscalPdf documentId={document.id} record={approved}/>:<InternalPdf document={document} state={state} receipt={receipt}/>}
+  {recycled?.kind==='factura'&&recycled.legacy&&<p className="pdf-preview-message">Factura histórica. Los datos de catálogo que no se conservaron se consultan en el catálogo actual.</p>}
+  {approved?<ApprovedFiscalPdf documentId={document.id} record={approved}/>:<InternalPdf document={document} state={state} receipt={receipt} recycled={recycled}/>}
  </Modal>
 }
 
-function InternalPdf({document,state,receipt}:{document:Document;state:State;receipt:boolean}) {
+function InternalPdf({document,state,receipt,recycled}:{document:Document;state:State;receipt:boolean;recycled?:RecycleDocumentPreview}) {
  const [source]=useState(()=>state)
  const load=useCallback(async()=>{
+  if(recycled?.kind==='unavailable')throw new Error(recycled.error)
   if(receipt){
-   const {receiptPdfFile}=await import('@/domain/receipt-pdf')
+   const {receiptPdfFile,receiptPdfFileFromModel}=await import('@/domain/receipt-pdf')
+   if(recycled?.kind==='recibo')return receiptPdfFileFromModel(recycled.model)
    return receiptPdfFile(source,document.id)
   }
   const {buildCommercialPdf}=await import('@/domain/commercial-pdf')
-  const doc=await buildCommercialPdf(source,document)
+  const doc=await buildCommercialPdf(source,document,undefined,recycled?.kind==='factura'?recycled.context:undefined)
   return {name:`SICA_INTERNO_${document.number}.pdf`,blob:doc.output('blob')}
- },[source,document,receipt])
+ },[source,document,receipt,recycled])
  const result=usePdfFile(load)
  const file=result?.file
  return <>

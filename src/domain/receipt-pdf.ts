@@ -85,6 +85,9 @@ export async function buildReceiptPdf(model:ReceiptPrintModel,fontBytes?:Receipt
  return doc
 }
 export async function receiptPdfFile(s:State,documentId:string) {
- const model=receiptPrintModel(s,documentId),doc=await buildReceiptPdf(model)
+ return receiptPdfFileFromModel(receiptPrintModel(s,documentId))
+}
+export async function receiptPdfFileFromModel(model:ReceiptPrintModel) {
+ const doc=await buildReceiptPdf(model)
  return {name:`SICA_INTERNO_${model.document.number}.pdf`,blob:doc.output('blob')}
 }

@@ -9,17 +9,14 @@ import { canAccess } from '../.server/domain/permissions.js'
 import { modules } from '../.server/domain/modules.js'
 import {documentPath} from '../.server/domain/commands.js'
 import {canManageAgendaTask} from '../.server/domain/agenda.js'
-import {activeRecycleEntries,expiredRecycleEntriesForUser} from '../.server/domain/recycle-bin.js'
+import {expiredRecycleEntriesForUser,publicRecycleEntries} from '../.server/domain/recycle-bin.js'
 import {payrollReceiptPath} from '../.server/domain/payroll-receipts.js'
 
 export function projectState({revision,state},actor,{auditRecords=()=>[],decorate=()=>{}}={}){const allowed=path=>canAccess(actor,path),admin=actor.role==='Administrador General'
   const now=Date.now()
   delete state.recycleBinNeedsCleanup
   if(expiredRecycleEntriesForUser(state,actor,now))state.recycleBinNeedsCleanup=true
-  if(state.recycleBin)state.recycleBin=activeRecycleEntries(state,actor,now).map(entry=>{
-   if('operation' in entry){const {operation,...summary}=entry;void operation;return summary}
-   return entry
-  })
+  if(state.recycleBin)state.recycleBin=publicRecycleEntries(state,actor,now)
   delete state.retiredDocumentSequences
   state.masters.agenda=state.masters.agenda.filter(task=>canManageAgendaTask(task,actor))
   if(!allowed(payrollReceiptPath))delete state.payrollReceiptTemplates

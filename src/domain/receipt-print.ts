@@ -70,11 +70,13 @@ export function receiptPrintModel(s:State,documentId:string):ReceiptPrintModel{
  if(!d||!isReceipt(d))throw new Error('Seleccioná un recibo de cobro u orden de pago conservado.')
  const original=d.receiptSnapshot!==undefined
  if(original)validateReceiptSnapshot(s,d)
- const snapshot=structuredClone(d.receiptSnapshot||captureReceiptSnapshot(s,{...d,taxIdentity:undefined}))
+ return receiptModelFromSnapshot(d.receiptSnapshot||captureReceiptSnapshot(s,{...d,taxIdentity:undefined}),original)
+}
+export function receiptModelFromSnapshot(snapshot:ReceiptSnapshot,original:boolean):ReceiptPrintModel{
  const warnings=['Constancia de gestión interna en ARS. No es factura ni certificado impositivo y no acredita autorización fiscal.','Registra medios y aplicaciones originales; no prueba ejecución de pagos, cobro de cheques ni acreditación de tarjetas.','Las aplicaciones y liberaciones posteriores se consultan en la cuenta corriente; no reescriben esta distribución.']
  if(!original)warnings.push('Histórico sin datos completos de impresión conservados: los nombres, domicilios y datos auxiliares corresponden al catálogo actual, no al momento original.')
  if(!snapshot.company.cuit||!snapshot.party.cuit)warnings.push('Hay CUIT no informados en los datos de esta constancia.')
- return {...snapshot,provenance:original?'Datos conservados al registrar':'Catálogo actual - histórico sin datos de impresión conservados',warnings}
+ return {...structuredClone(snapshot),provenance:original?'Datos conservados al registrar':'Catálogo actual - histórico sin datos de impresión conservados',warnings}
 }
 
 export function assertReceiptSnapshotContinuity(current:State,next:State){

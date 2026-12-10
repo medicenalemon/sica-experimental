@@ -1999,7 +1999,14 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 .field-inline-action { display:flex; gap:0.5rem; align-items:stretch; min-width:0; }
 .field-inline-action select { min-width:0; }
 .field-inline-action .button { flex:0 0 auto; padding-inline:0.7rem; }
-.recycle-bin-actions { flex-wrap:nowrap; }
+.recycle-bin-table-scroll { scrollbar-color:#94a3b8 #f1f5f9; scrollbar-width:thin; }
+.recycle-bin-table th,.recycle-bin-table td { padding-inline:15px; }
+.recycle-bin-table .recycle-bin-reference { min-width:185px; overflow-wrap:anywhere; }
+.recycle-bin-table .recycle-bin-kind { min-width:100px; text-wrap:balance; }
+.recycle-bin-table .recycle-bin-party { min-width:145px; overflow-wrap:anywhere; }
+.recycle-bin-date { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.recycle-bin-actions { gap:6px; flex-wrap:nowrap; white-space:nowrap; }
+.recycle-detail-actions { margin-bottom:1rem; }
 .recycle-detail-sections { display:grid; gap:1rem; }
 .recycle-detail-sections h3 { margin:0 0 .6rem; font-size:.9rem; }
 .recycle-detail-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(10rem,1fr)); gap:.75rem 1rem; margin:0 0 .75rem; padding:.85rem; border:1px solid #e2e8f0; border-radius:.5rem; }
