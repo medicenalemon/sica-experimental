@@ -1867,7 +1867,7 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 .invoice-template-fields label:has(input:checked) { border-color:#b45309; background:#fff7ed; }
 .invoice-template-fields input { flex:none; accent-color:#9a3412; }
 .invoice-color-options span { display:inline-flex; align-items:center; gap:7px; }
-.invoice-color-options span::before { content:''; width:12px; height:12px; flex:none; border-radius:50%; background:var(--invoice-swatch); }
+.invoice-color-options span::before { content:''; width:12px; height:12px; flex:none; border:1px solid #94a3b8; border-radius:50%; background:var(--invoice-swatch); }
 @media (max-width:620px) { .invoice-template-selector { grid-template-columns:1fr; } }
 .imports-hub {
   container-type:inline-size;
@@ -1962,23 +1962,29 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 
 .recycle-bin-count { font-size:12px; margin-bottom:14px; }
 .recycle-bin-page .empty-state { min-height:160px; }
-.recycle-bin-shortcut {
+.tool-shortcuts {
  position:fixed;
  inset:auto max(24px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) auto;
  z-index:90;
+ display:flex;
+ gap:12px;
+}
+.tool-shortcut {
+ position:relative;
  display:grid;
  place-items:center;
- padding:7px;
+ inline-size:40px;
+ block-size:40px;
  border:1px solid #fb923c;
  border-radius:50%;
  background:#fff;
  color:#b7430c;
  box-shadow:0 0 0 4px #ffedd5, 0 4px 12px #7c2d1230;
 }
-.recycle-bin-shortcut:hover { background:#fff7ed; color:#9a3412; }
-.recycle-bin-shortcut:focus-visible { outline:2px solid #9a3412; outline-offset:5px; }
-.recycle-bin-shortcut svg { inline-size:1cm; block-size:1cm; }
-.recycle-bin-shortcut span {
+.tool-shortcut:hover { background:#fff7ed; color:#9a3412; }
+.tool-shortcut:focus-visible { outline:2px solid #9a3412; outline-offset:5px; }
+.tool-shortcut svg { inline-size:0.5cm; block-size:0.5cm; }
+.tool-shortcut-count {
  position:absolute;
  inset:0 -5px auto auto;
  min-width:18px;
@@ -1990,8 +1996,8 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
  font-weight:700;
  text-align:center;
 }
-.app-layout:has(.recycle-bin-shortcut) .toast { bottom:82px; }
-@media print { .recycle-bin-shortcut { display:none; } }
+.app-layout:has(.tool-shortcuts) .toast { bottom:82px; }
+@media print { .tool-shortcuts { display:none; } }
 
 .date-input { position:relative; display:block; min-width:0; }
 .erp-field .date-input > input[type="text"] { padding-inline-end:2.75rem; }

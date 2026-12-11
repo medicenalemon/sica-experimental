@@ -11,6 +11,8 @@ export const invoiceColors = {
  'bordo': {label:'Bordó', hex:'#9f1239'},
  'violeta': {label:'Violeta', hex:'#6b21a8'},
  'naranja': {label:'Naranja', hex:'#9a3412'},
+ 'gris': {label:'Gris', hex:'#475569'},
+ 'blanco': {label:'Blanco', hex:'#ffffff'},
 } as const
 
 export interface InvoiceTemplate {
@@ -30,10 +32,12 @@ export function validateInvoiceTemplate(value: unknown): asserts value is Invoic
 
 export function invoiceTemplateTheme(template: InvoiceTemplate = defaultInvoiceTemplate) {
  validateInvoiceTemplate(template)
- const accent = invoiceColors[template.color].hex
+ const fill = invoiceColors[template.color].hex
+ const white = template.color === 'blanco'
+ const accent = white ? '#334155' : fill
  const tint = [1,3,5].map(index=>{
   const channel=parseInt(accent.slice(index,index+2),16)
   return Math.round(255+(channel-255)*0.075).toString(16).padStart(2,'0')
  })
- return {model:template.model,accent,tint:`#${tint.join('')}`}
+ return {model:template.model,fill,accent,onFill:white?accent:'#ffffff',tint:`#${tint.join('')}`}
 }

@@ -1296,7 +1296,7 @@ test('invoice design is a validated company preference and survives older settin
  const {defaultInvoiceTemplate,invoiceModels,invoiceColors,invoiceTemplateTheme}=require(join(dir,'invoice-template.js'))
  const original=structuredClone(s.settings)
  assert.equal(invoiceTemplateTheme(s.settings.invoiceTemplate).model,defaultInvoiceTemplate.model)
- assert.equal(Object.keys(invoiceModels).length,3);assert.equal(Object.keys(invoiceColors).length,6)
+ assert.equal(Object.keys(invoiceModels).length,3);assert.equal(Object.keys(invoiceColors).length,8)
  const template={model:'moderno',color:'verde'}
  await assert.rejects(executeCommand(s,{...actor,role:'Administración'},{type:'settings.invoice-template',template}),/permiso/)
  for(const invalid of [null,{model:'inventado',color:'verde'},{model:'moderno',color:'#000000'}]){
@@ -1308,6 +1308,12 @@ test('invoice design is a validated company preference and survives older settin
  await executeCommand(s,actor,{type:'settings.save',settings:{...original,name:'Empresa renombrada'}})
  assert.deepEqual(s.settings.invoiceTemplate,template)
  validateState(JSON.parse(JSON.stringify(s)))
+ for(const color of ['gris','blanco']){
+  const nextTemplate={model:'compacto',color}
+  await executeCommand(s,actor,{type:'settings.invoice-template',template:nextTemplate})
+  assert.deepEqual(s.settings.invoiceTemplate,nextTemplate)
+  validateState(JSON.parse(JSON.stringify(s)))
+ }
 })
 test('payroll models calculate exact cents and isolate employer charges from employee net',async()=>{
  const {newPayrollTemplate,payrollLine,calculatePayroll,payrollReceipt,newPayrollPeriod,payrollAmountInWords}=require(join(dir,'payroll-receipts.js'))

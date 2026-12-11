@@ -193,6 +193,30 @@ test('the configurable invoice example uses the real PDF with no fabricated auth
  for(const label of ['EJEMPLO DE FACTURA - SIN VALIDEZ FISCAL','Cliente de ejemplo','24.200,00','Espacio para QR'])assert.ok(result.stdout.includes(label),label)
  assert.ok(!result.stdout.includes('12345678901234'))
 })
+test('gray and white fiscal invoices retain contrasting headings, table and total in all three models',async()=>{
+ const {request,record}=printFixture('A')
+ request.environment='produccion'
+ request.snapshot.issuer.iibbRegistration='Inscripción sintética 123'
+ request.snapshot.issuer.activityStart='2020-01-01'
+ request.snapshot.saleTerms='Contado'
+ const approval={...record,environment:'produccion',simulated:true}
+ for(const model of ['clasico','moderno','compacto']){
+  for(const color of ['gris','blanco']){
+   const {doc}=await buildFiscalPdf(request,approval,{model,color})
+   const textColor=(caption)=>{
+    const block=doc.internal.pages.flat().find(command=>command.includes(`(${caption}`)&&command.startsWith('BT\n'))
+    assert.ok(block,`${model} ${color}: ${caption}`)
+    return block.split('\n').find(line=>/ (?:rg|g)$/.test(line))
+   }
+   const accent=color==='blanco'?'0.2 0.255 0.333 rg':'0.278 0.333 0.412 rg'
+   const onFill=color==='blanco'?accent:'1. g'
+   assert.equal(textColor('SIMULACIÓN DE PRODUCCIÓN'),model==='compacto'?accent:onFill)
+   assert.equal(textColor('EMISOR'),accent)
+   assert.equal(textColor('TOTAL:'),accent)
+   if(model==='moderno')assert.equal(textColor('Descripción / unidad'),onFill)
+  }
+ }
+})
 test('internal invoice PDFs retain line items, totals and the end of long documents',async()=>{
  const {s,request}=printFixture('A',66)
  const document=s.documents.find(d=>d.id===request.documentId)

@@ -8,8 +8,9 @@ const numeric=(n:number)=>new Intl.NumberFormat('es-AR',{maximumFractionDigits:6
 const printable=(s:unknown)=>Array.from(String(s??'').normalize('NFC'),c=>c<' '&&c!=='\n'?' ':c).join('').replace(/[→–—]/g,'-').replace(/[^\n\u0020-\u00ff]/g,'?')
 export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord,template?:InvoiceTemplate,example=false) {
  const model=fiscalPrintModel(request,record),[{jsPDF},{default:QRCode}]=await Promise.all([import('jspdf'),import('qrcode')])
- const {model:design,accent,tint}=invoiceTemplateTheme(model.title==='Factura'?template:undefined)
+ const {model:design,fill,accent,onFill,tint}=invoiceTemplateTheme(model.title==='Factura'?template:undefined)
  const modern=design==='moderno',compact=design==='compacto',ink='#0f172a'
+ const white=fill==='#ffffff'
  const production=record.environment==='produccion',simulation=production&&record.simulated===true,banner=example?'EJEMPLO DE FACTURA - SIN VALIDEZ FISCAL':production?(simulation?'SIMULACIÓN DE PRODUCCIÓN - SIN VALIDEZ FISCAL':'ORIGINAL - COMPROBANTE ELECTRÓNICO'):'HOMOLOGACIÓN - SIN VALIDEZ FISCAL'
  const doc=new jsPDF({unit:'mm',format:'a4',compress:true}),width=186,margin=12
  const qr=QRCode.create(model.qrUrl,{errorCorrectionLevel:'M'}).modules
@@ -17,9 +18,10 @@ export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord,t
  function wrap(s:unknown,w:number,size:number,bold=false):string[]{doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);return doc.splitTextToSize(printable(s),w)}
  function text(s:unknown,x:number,top:number,w:number,size=9,bold=false){const lines=wrap(s,w,size,bold);doc.text(lines,x,top);return lines.length*size*0.39}
  function title(){
-  doc.setFillColor(compact?tint:accent)
+  doc.setFillColor(compact&&!white?tint:fill)
   if(compact)doc.rect(margin,4,width,12,'F');else doc.rect(0,0,210,17,'F')
-  doc.setTextColor(compact?accent:'#ffffff')
+  if(white){const ruleY=compact?16:17;doc.setDrawColor(accent);doc.line(margin,ruleY,margin+width,ruleY)}
+  doc.setTextColor(compact?accent:onFill)
   text(banner,compact?margin+3:margin,11,width-6,production?10:12,true)
   doc.setTextColor(ink)
   if(production){
@@ -52,10 +54,12 @@ export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord,t
  for(const a of request.associated)section('COMPROBANTE ASOCIADO',`Tipo ${a.Tipo} | Punto ${String(a.PtoVta).padStart(5,'0')} | Nº ${String(a.Nro).padStart(8,'0')} | CUIT ${a.Cuit}`)
  const cols=[{title:'Descripción / unidad',w:70},{title:'Cant.',w:19},{title:request.letter==='B'?'P. bruto':'Precio',w:27},{title:'Desc. %',w:19},{title:'IVA',w:18},{title:'Total ARS',w:33}]
  function tableHeader(){
-  doc.setFillColor(modern?accent:tint);doc.rect(margin,y-4,width,compact?7:9,'F')
-  doc.setTextColor(modern?'#ffffff':ink)
+  const height=compact?7:9
+  doc.setFillColor(modern||white?fill:tint);doc.rect(margin,y-4,width,height,'F')
+  if(white){doc.setDrawColor(accent);doc.line(margin,y+height-4,margin+width,y+height-4)}
+  doc.setTextColor(modern?onFill:ink)
   let x=margin;cols.forEach(c=>{text(c.title,x+1,y,c.w-2,8,true);x+=c.w})
-  doc.setTextColor(ink);y+=compact?7:9
+  doc.setTextColor(ink);y+=height
  }
  if(y+20>258)newPage();tableHeader()
  for(const l of model.lines){const cells=[`${l.description} / ${l.unit}`,numeric(l.quantity),amount(l.price),numeric(l.discount),request.letter==='C'?'No discr.':`${l.tax}${['Exento','No gravado'].includes(l.tax)?'':' %'}`,amount(l.total)],heights=cells.map((s,i)=>wrap(s,cols[i].w-3,8).length*3.5),height=Math.max(...heights)+(compact?3.5:5)
