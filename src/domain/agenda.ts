@@ -184,7 +184,7 @@ function agendaPointsFor(state:State,userId:string) {
 }
 
 export function agendaRewardTotals(state:State,actor:Session|null) {
-  return actor ? state.masters.users.filter(user=>user.id===actor.userId||actor.role==='Administrador General')
+  return actor ? state.masters.users.filter(user=>user.active === true && (user.id===actor.userId||actor.role==='Administrador General'))
     .map(user=>({id:user.id,name:String(user.name),points:agendaPointsFor(state,user.id)}))
     .sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name,'es-AR')) : []
 }

@@ -1830,6 +1830,14 @@ test('agenda rewards score local deadlines, stay with the assignee and record a 
  setAgendaTaskStatus(state,employee,second.id,3,true,true,late)
  assert.equal(state.agendaRewardNotices.length,1)
  assert.equal(notice.seen,true)
+ const employeeAccount=state.masters.users.find(user=>user.id===employee.userId)
+ employeeAccount.active=false
+ const inactiveState=structuredClone(state)
+ assert.deepEqual(agendaRewardTotals(state,admin).map(({id,points})=>[id,points]),[[admin.userId,0]])
+ assert.deepEqual(agendaRewardTotals(state,employee),[])
+ assert.deepEqual(state,inactiveState)
+ employeeAccount.active=true
+ assert.equal(agendaRewardTotals(state,employee)[0].points,15)
  validateState(JSON.parse(JSON.stringify(state)))
 })
 
