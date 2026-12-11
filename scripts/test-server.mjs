@@ -1496,6 +1496,14 @@ test('agenda isolates tasks by assignee and preserves changes across updates and
  const reopened=await command(assignee,{type:'agenda.status',id,version:version+1,completed:false})
  assert.equal(reopened.status,200)
  assert.equal(reopened.json.state.masters.agenda.find(item=>item.id===id).status,'Pendiente')
+ const observer={id:'agenda-reward-observer',name:'Consulta de prueba',username:'agendarewardobserver',role:'Personalizado',active:true,permissions:''}
+ assert.equal((await command(admin,{type:'users.save',item:observer,password:userPassword})).status,200)
+ const observerAuth=await login(observer.username,userPassword)
+ const deactivated=await command(admin,{type:'users.save',item:{...user,active:false}})
+ assert.equal(deactivated.status,200,deactivated.json.error)
+ assert.deepEqual(deactivated.json.state.agendaRewardNotices,[{...notice,seen:true}])
+ assert.deepEqual((await request('state',{auth:observerAuth})).json.state.agendaRewardNotices,[])
+ assert.equal((await request('state',{auth:assignee})).status,401)
 })
 
 test('payroll model HTTP writes persist and stay scoped to payroll permissions',async()=>{

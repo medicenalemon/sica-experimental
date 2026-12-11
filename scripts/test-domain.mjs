@@ -1806,7 +1806,7 @@ test('agenda saves deadlines, title, color and priority while accepting older re
 })
 
 test('agenda rewards score local deadlines, stay with the assignee and record a milestone once',()=>{
- const {saveAgendaTask,setAgendaTaskStatus,agendaRewardTotals,acknowledgeAgendaReward}=require(join(dir,'agenda.js'))
+ const {saveAgendaTask,setAgendaTaskStatus,agendaRewardTotals,inactiveAgendaRewardHistory,acknowledgeAgendaReward}=require(join(dir,'agenda.js'))
  const state=initialState(),admin={userId:'admin',name:'Administrador',role:'Administrador General',permissions:[]}
  const employee={userId:'employee',name:'Empleado',role:'Personalizado',permissions:[]}
  state.masters.users.push({id:employee.userId,name:employee.name,active:true})
@@ -1835,9 +1835,17 @@ test('agenda rewards score local deadlines, stay with the assignee and record a 
  const inactiveState=structuredClone(state)
  assert.deepEqual(agendaRewardTotals(state,admin).map(({id,points})=>[id,points]),[[admin.userId,0]])
  assert.deepEqual(agendaRewardTotals(state,employee),[])
+ assert.deepEqual(agendaRewardTotals(state,admin,'inactive').map(({id,points})=>[id,points]),[[employee.userId,15]])
+ assert.deepEqual(agendaRewardTotals(state,employee,'inactive'),[])
+ const history=inactiveAgendaRewardHistory(state,admin,employee.userId)
+ assert.equal(history.points,15)
+ assert.deepEqual(history.tasks.map(task=>task.rewardPoints),[5,10,0])
+ assert.deepEqual(history.awards,[notice])
+ assert.equal(inactiveAgendaRewardHistory(state,employee,employee.userId),null)
  assert.deepEqual(state,inactiveState)
  employeeAccount.active=true
  assert.equal(agendaRewardTotals(state,employee)[0].points,15)
+ assert.equal(inactiveAgendaRewardHistory(state,admin,employee.userId),null)
  validateState(JSON.parse(JSON.stringify(state)))
 })
 

@@ -183,10 +183,21 @@ function agendaPointsFor(state:State,userId:string) {
   return state.masters.agenda.reduce((total,task) => total + (task.responsible===userId && task.status==='Completada' ? Number(task.rewardPoints ?? 0) : 0),0)
 }
 
-export function agendaRewardTotals(state:State,actor:Session|null) {
-  return actor ? state.masters.users.filter(user=>user.active === true && (user.id===actor.userId||actor.role==='Administrador General'))
+export function agendaRewardTotals(state:State,actor:Session|null,scope:'active'|'inactive'='active') {
+  if (!actor || (scope==='inactive'&&actor.role!=='Administrador General')) return []
+  return state.masters.users.filter(user=>user.active===(scope==='active') && (user.id===actor.userId||actor.role==='Administrador General'))
     .map(user=>({id:user.id,name:String(user.name),points:agendaPointsFor(state,user.id)}))
-    .sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name,'es-AR')) : []
+    .sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name,'es-AR'))
+}
+
+export function inactiveAgendaRewardHistory(state:State,actor:Session|null,userId:string) {
+  if (actor?.role!=='Administrador General') return null
+  const user=state.masters.users.find(item=>item.id===userId&&item.active===false)
+  if (!user) return null
+  const tasks=agendaTasks(state,actor).filter(task=>task.responsible===userId&&task.completed)
+    .sort((a,b)=>(b.completedAt??'').localeCompare(a.completedAt??'') || b.date.localeCompare(a.date) || a.title.localeCompare(b.title,'es-AR'))
+  const awards=(state.agendaRewardNotices??[]).filter(notice=>notice.userId===userId)
+  return {name:String(user.name),points:agendaPointsFor(state,userId),tasks,awards}
 }
 
 export function setAgendaTaskStatus(state: State, actor: Session, id: string, version: number, completed: boolean, fulfilled?: boolean, now = new Date()): void {
