@@ -5,7 +5,13 @@ export const bulkAccountsPath='/reportes/cuentas-corrientes-masivas'
 export type StatementChannel='email'|'whatsapp'
 export type StatementDeliveryStatus=Record<StatementChannel,boolean>
 export type StatementDeliveryResult={channel:StatementChannel;status:'accepted'|'failed'|'unavailable'|'uncertain';message?:string}
-export type StatementDeliveryInput={requestId:string;partyId:string;branch:string;channel:StatementChannel;source:{sellerId:string}|{documentId:string}}
+export type InvoiceDeliveryVersion='internal'|'fiscal'
+export type StatementDeliveryInput={requestId:string;partyId:string;branch:string;channel:StatementChannel;source:{sellerId:string}|{documentId:string}|{invoiceId:string;version:InvoiceDeliveryVersion}}
+
+export function invoiceDeliveryMessage(number:string,company:string,version:InvoiceDeliveryVersion) {
+ const subject=version==='fiscal'?`Factura ${number}`:`Copia interna ${number} · Sin validez fiscal`
+ return {subject,body:`Hola. Adjuntamos el PDF de ${subject} de ${company}.`}
+}
 
 export function bulkAccountCustomers(state:State,branch:string) {
  const clients=state.parties.filter(party=>party.side==='cliente'&&!party.archived&&party.seller).map(party=>({

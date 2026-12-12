@@ -1,14 +1,19 @@
 import { useCallback, useState } from 'react'
 import { PdfDownload, PdfPreview } from '@/components/gestion/PdfPreview'
+import InvoiceSendActions from '@/components/gestion/InvoiceSendActions'
 import { usePdfFile } from '@/components/gestion/usePdfFile'
 import { Field, Modal } from '@/components/gestion/UI'
 import { fiscalRecordLabel } from '@/domain/fiscal'
 import type { RecycleDocumentPreview } from '@/domain/recycle-bin'
 import type { Document, State } from '@/domain/types'
+import { canAccess } from '@/domain/permissions'
+import { useStore } from '@/state/context'
 import ApprovedFiscalPdf from './ApprovedFiscalPdf'
 
 export default function CommercialDocumentPreview({document,state,onClose,recycled}:{document:Document;state:State;onClose:()=>void;recycled?:RecycleDocumentPreview}) {
+ const {session}=useStore()
  const receipt=document.kind==='cobro'||document.kind==='pago'
+ const canSend=!recycled&&document.kind==='factura'&&document.side==='cliente'&&canAccess(session,'/clientes/ventas')
  const records=(document.fiscalHistory??(document.fiscal?[document.fiscal]:[]))
   .filter(record=>record.state==='aprobado')
   .sort((a,b)=>Number(b.environment==='produccion')-Number(a.environment==='produccion'))
@@ -22,11 +27,11 @@ export default function CommercialDocumentPreview({document,state,onClose,recycl
    </select>
   </Field>}
   {recycled?.kind==='factura'&&recycled.legacy&&<p className="pdf-preview-message">Factura histórica. Los datos de catálogo que no se conservaron se consultan en el catálogo actual.</p>}
-  {approved?<ApprovedFiscalPdf documentId={document.id} record={approved}/>:<InternalPdf document={document} state={state} receipt={receipt} recycled={recycled}/>}
+  {approved?<ApprovedFiscalPdf documentId={document.id} record={approved} invoice={canSend?document:undefined}/>:<InternalPdf document={document} state={state} receipt={receipt} recycled={recycled} canSend={canSend}/>}
  </Modal>
 }
 
-function InternalPdf({document,state,receipt,recycled}:{document:Document;state:State;receipt:boolean;recycled?:RecycleDocumentPreview}) {
+function InternalPdf({document,state,receipt,recycled,canSend}:{document:Document;state:State;receipt:boolean;recycled?:RecycleDocumentPreview;canSend:boolean}) {
  const [source]=useState(()=>state)
  const load=useCallback(async()=>{
   if(recycled?.kind==='unavailable')throw new Error(recycled.error)
@@ -35,9 +40,8 @@ function InternalPdf({document,state,receipt,recycled}:{document:Document;state:
    if(recycled?.kind==='recibo')return receiptPdfFileFromModel(recycled.model)
    return receiptPdfFile(source,document.id)
   }
-  const {buildCommercialPdf}=await import('@/domain/commercial-pdf')
-  const doc=await buildCommercialPdf(source,document,undefined,recycled?.kind==='factura'?recycled.context:undefined)
-  return {name:`SICA_INTERNO_${document.number}.pdf`,blob:doc.output('blob')}
+  const {commercialPdfFile}=await import('@/domain/commercial-pdf')
+  return commercialPdfFile(source,document,undefined,recycled?.kind==='factura'?recycled.context:undefined)
  },[source,document,receipt,recycled])
  const result=usePdfFile(load)
  const file=result?.file
@@ -45,6 +49,7 @@ function InternalPdf({document,state,receipt,recycled}:{document:Document;state:
   <PdfPreview file={file} error={result?.error} label={receipt?'Constancia interna':'Comprobante interno'}/>
   <div className="form-footer pdf-preview-actions">
    <PdfDownload file={file}/>
+   {canSend&&<InvoiceSendActions document={document} version="internal" file={file}/>}
   </div>
  </>
 }

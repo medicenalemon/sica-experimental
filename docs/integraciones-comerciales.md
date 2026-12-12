@@ -12,6 +12,7 @@ El modo compartido lee `SICA_INTEGRATIONS_JSON` del entorno del servidor. Las cl
         "phoneNumberId": "ID_NUMERICO",
         "apiVersion": "v24.0",
         "template": "estado_de_cuenta_sica",
+        "invoiceTemplate": "comprobante_sica",
         "language": "es_AR"
       }
     },
@@ -56,6 +57,12 @@ Los valores del ejemplo son ilustrativos. Guardá las credenciales como secretos
 - Al reenviar un resultado sin confirmación, verificá primero el historial del proveedor. SICA reutiliza el resultado si se repite el mismo identificador de envío.
 
 [API de email y adjuntos de Resend](https://resend.com/docs/api-reference/emails/send-email) · [Documentos en WhatsApp Cloud API](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/document/) · [Formatos admitidos en plantillas multimedia](https://help.twilio.com/articles/30691359630107)
+
+## Facturas de venta
+
+- En Ventas, **Enviar por Email** y **Enviar por WhatsApp** adjuntan el PDF al contacto registrado. Compartí la copia interna al guardar o el comprobante fiscal desde **Ver**, una vez autorizado en producción.
+- Si falta configurar un canal, **Abrir Email** o **Abrir WhatsApp** descarga el PDF y abre un borrador para adjuntarlo manualmente.
+- Para iniciar conversaciones por WhatsApp, `invoiceTemplate` admite una plantilla de utilidad aprobada con encabezado de documento y texto de cuerpo fijo. Usá un texto que cubra tanto comprobantes fiscales como copias internas. Sin esa plantilla, WhatsApp recibe el PDF como documento dentro de la ventana de atención. [Plantillas de WhatsApp](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-hsm/)
 
 ## Mercado Libre y Tiendanube
 

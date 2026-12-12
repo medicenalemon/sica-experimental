@@ -225,6 +225,38 @@ test('internal invoice PDFs retain line items, totals and the end of long docume
  assert.ok(pdf.getNumberOfPages()>1)
  for(const label of ['COPIA INTERNA - SIN VALIDEZ FISCAL',document.number,'PRINT-0','PRINT-65','textil 66','Observación completa de la copia interna'])assert.ok(text.includes(label),label)
 })
+test('a pending sales invoice uses the selected example layout without a fiscal authorization',async()=>{
+ const {s,request,record}=printFixture('A')
+ const document=s.documents.find(d=>d.id===request.documentId)
+ document.fiscalStatus='pendiente'
+ const exampleRequest=structuredClone(request)
+ exampleRequest.environment='produccion'
+ exampleRequest.snapshot.issuer.iibbRegistration='Inscripción sintética'
+ exampleRequest.snapshot.issuer.activityStart='2020-01-01'
+ exampleRequest.snapshot.receiver.address='Domicilio de ensayo'
+ exampleRequest.snapshot.saleTerms='Contado'
+ const drawing=doc=>doc.internal.pages[1].slice(0,doc.internal.pages[1].findIndex(command=>command.startsWith('BT\n')))
+ const letterBox=doc=>doc.internal.pages[1].find(command=>{
+  const [x,,width,height,shape]=command.split(' ')
+  const scale=doc.internal.scaleFactor
+  return shape==='re'&&Math.abs(Number(x)/scale-94)<0.01&&Math.abs(Number(width)/scale-22)<0.01&&Math.abs(Number(height)/scale+25)<0.01
+ })
+ for(const model of ['clasico','moderno','compacto']){
+  for(const color of ['bordo','gris','blanco']){
+   s.settings.invoiceTemplate={model,color}
+   const invoice=await buildCommercialPdf(s,document,receiptFonts)
+   const {doc:example}=await buildFiscalPdf(exampleRequest,{...record,environment:'produccion',simulated:true},s.settings.invoiceTemplate,true)
+   const {doc:testing}=await buildFiscalPdf(request,record,s.settings.invoiceTemplate)
+   assert.deepEqual(drawing(invoice),drawing(example),`${model} ${color}`)
+   assert.ok(letterBox(example))
+   assert.equal(letterBox(testing),letterBox(example),`${model} ${color}`)
+   assert.equal(invoice.internal.pages[1].some(command=>command.endsWith(' c')),model==='moderno')
+   const output=pdfText(invoice)
+   for(const label of ['COPIA INTERNA - SIN VALIDEZ FISCAL',document.number,'Pendiente de autorización ARCA.','Sin QR fiscal','242,00'])assert.ok(output.includes(label),label)
+   assert.ok(!output.includes('12345678901234'))
+  }
+ }
+})
 test('classic payroll PDF keeps pay and deductions in one table, net in words, signatures and draft status',async()=>{
  const {newPayrollTemplate,newPayrollPeriod,payrollLine,payrollReceipt}=await import(pathToFileURL(join(dir,'payroll-receipts.mjs')).href)
  const {buildPayrollPdf}=await import(pathToFileURL(join(dir,'payroll-pdf.mjs')).href)

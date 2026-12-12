@@ -220,8 +220,10 @@ export function validateRecycleBin(state: State) {
    const origin = op.documents[0]
    const context = entry.invoiceContext
    const validIdentity = (identity:TaxPerson|undefined) => identity && typeof identity.name === 'string' && typeof identity.cuit === 'string'
+   const details=context?.invoiceDetails
+   const validDetails=details===undefined||(details&&(['companyAddress','companyIva','iibbRegistration','activityStart','partyAddress','partyIva','saleTerms'] as const).every(key=>typeof details[key]==='string'))
    if (context !== undefined && (!context || origin?.kind !== 'factura' || !validIdentity(context.company) ||
-    (context.party !== undefined && !validIdentity(context.party)) || !Array.isArray(context.lineSkus) ||
+    (context.party !== undefined && !validIdentity(context.party)) || !validDetails || !Array.isArray(context.lineSkus) ||
     context.lineSkus.length !== origin.lines?.length || context.lineSkus.some(sku => typeof sku !== 'string'))) {
     throw new Error('La papelera contiene datos de impresión inválidos.')
    }

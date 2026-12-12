@@ -6,6 +6,7 @@ import {bulkAccountsPath,bulkAccountCustomers} from '../.server/domain/statement
 import {canAccess} from '../.server/domain/permissions.js'
 import {ApiError} from './api-error.mjs'
 import {integrationRecords,integrationSnapshot} from './integration-records.mjs'
+import {invoiceAttachment} from './invoice-delivery.mjs'
 
 const ttl=7*24*60*60*1000
 const hash=value=>createHash('sha256').update(value).digest('hex')
@@ -15,7 +16,7 @@ export function statementDelivery(repository,config={},request=fetch) {
  const records=integrationRecords(repository)
  const {email,whatsapp}=config
  const status={email:Boolean(email?.token&&email?.from),whatsapp:Boolean(whatsapp?.token&&/^\d+$/.test(whatsapp.phoneNumberId||'')&&/^v\d+\.\d+$/.test(whatsapp.apiVersion||''))}
- if(status.whatsapp&&whatsapp.template&&!whatsapp.language)throw new Error('Configurá el idioma de la plantilla WhatsApp.')
+ if(status.whatsapp&&(whatsapp.template||whatsapp.invoiceTemplate)&&!whatsapp.language)throw new Error('Configurá el idioma de la plantilla WhatsApp.')
 
  async function provider(url,token,body,headers={}) {
   const json=!(body instanceof FormData)
@@ -36,13 +37,19 @@ export function statementDelivery(repository,config={},request=fetch) {
  async function send(actor,input) {
   const {requestId,partyId,channel,branch,source}=input
   if(typeof requestId!=='string'||!/^[-a-f0-9]{36}$/.test(requestId)||typeof partyId!=='string'||typeof branch!=='string'||!['email','whatsapp'].includes(channel))throw new ApiError(400,'Solicitud de envío inválida.')
-  const fromBulk=typeof source?.sellerId==='string'
-  if(!canAccess(actor,fromBulk?bulkAccountsPath:'/clientes/cuenta-corriente'))throw new ApiError(403,'Tu perfil no permite enviar estos estados de cuenta.')
+  const isInvoice=source&&Object.hasOwn(source,'invoiceId')
+  const fromBulk=!isInvoice&&typeof source?.sellerId==='string'
+  if(isInvoice&&(typeof source.invoiceId!=='string'||!['internal','fiscal'].includes(source.version)))throw new ApiError(400,'Solicitud de envío de factura inválida.')
+  if(!canAccess(actor,isInvoice?'/clientes/ventas':fromBulk?bulkAccountsPath:'/clientes/cuenta-corriente'))throw new ApiError(403,'Tu perfil no permite enviar este documento.')
   if(!status[channel])return {channel,status:'unavailable',message:'Canal sin configurar.'}
   const {state}=await integrationSnapshot(repository)
   const party=state.parties.find(item=>item.id===partyId&&item.side==='cliente'&&!item.archived)
   if(!party||(branch!=='all'&&!state.masters.branches.some(item=>item.id===branch)))throw new ApiError(404,'Cliente o sucursal no disponible.')
-  if(fromBulk){
+  let invoice
+  if(isInvoice){
+   invoice=state.documents.find(item=>item.id===source.invoiceId&&item.partyId===partyId&&item.side==='cliente'&&item.kind==='factura')
+   if(!invoice||invoice.branchId!==branch)throw new ApiError(403,'Factura no disponible para el envío.')
+  }else if(fromBulk){
    const {sellers}=bulkAccountCustomers(state,branch)
    if(party.seller!==source.sellerId||!sellers.some(seller=>seller.id===source.sellerId))throw new ApiError(409,'El cliente ya no pertenece al listado seleccionado.')
   }else{
@@ -51,14 +58,16 @@ export function statementDelivery(repository,config={},request=fetch) {
   }
   const destination=contactDestinations(party)[channel]
   if(!destination)return {channel,status:'unavailable',message:'El cliente no tiene un contacto válido para este canal.'}
-  const key=`statement-send:${hash([actor.userId,requestId,partyId,channel].join('\n'))}`
+  const requestScope=invoice?[actor.userId,requestId,partyId,channel,invoice.id,source.version]:[actor.userId,requestId,partyId,channel]
+  const key=`${invoice?'invoice':'statement'}-send:${hash(requestScope.join('\n'))}`
   const expires=Date.now()+ttl
   await records.prune()
   const prior=await records.get(key)
   if(prior)return prior
-  const {filename,bytes}=await buildAccountStatement(state,party,branch)
-  if(bytes.byteLength>20*1024*1024)throw new ApiError(413,'El XLSX supera el tamaño admitido para envío.')
-  const {subject,body}=statementMessage(party,state.settings.name)
+  const {filename,bytes,mime,subject,body}=invoice?await invoiceAttachment(repository,state,invoice,source.version):{
+   ...await buildAccountStatement(state,party,branch),mime:accountStatementMime,...statementMessage(party,state.settings.name),
+  }
+  if(bytes.byteLength>20*1024*1024)throw new ApiError(413,'El archivo supera el tamaño admitido para envío.')
   const pending={channel,status:'uncertain',message:'El proveedor todavía no confirmó el envío. Revisá su historial antes de reenviar.'}
   if(!await records.add(key,pending,expires))return (await records.get(key))??pending
   let result
@@ -70,7 +79,7 @@ export function statementDelivery(repository,config={},request=fetch) {
    }else{
     const url=`https://graph.facebook.com/${whatsapp.apiVersion}/${whatsapp.phoneNumberId}`
     const envelope={messaging_product:'whatsapp',to:destination}
-    if(whatsapp.template){
+    if(!invoice&&whatsapp.template){
      const token=randomBytes(32).toString('hex')
      sharedFile=fileKey(token)
      await records.add(sharedFile,{content:Buffer.from(bytes).toString('base64')},expires)
@@ -79,10 +88,14 @@ export function statementDelivery(repository,config={},request=fetch) {
     }else{
      const form=new FormData()
      form.set('messaging_product','whatsapp')
-     form.set('file',new Blob([bytes],{type:accountStatementMime}),filename)
+     form.set('file',new Blob([bytes],{type:mime}),filename)
      const media=await provider(`${url}/media`,whatsapp.token,form)
      if(!media.id)throw new ApiError(502,'WhatsApp no identificó el adjunto.')
-     const response=await provider(`${url}/messages`,whatsapp.token,{...envelope,type:'document',document:{id:media.id,filename,caption:body}})
+     const document={id:media.id,filename}
+     const message=invoice&&whatsapp.invoiceTemplate?{
+      type:'template',template:{name:whatsapp.invoiceTemplate,language:{code:whatsapp.language},components:[{type:'header',parameters:[{type:'document',document}]}]},
+     }:{type:'document',document:{...document,caption:body}}
+     const response=await provider(`${url}/messages`,whatsapp.token,{...envelope,...message})
      if(!response.messages?.[0]?.id)throw new Error('Envío sin identificador.')
     }
    }

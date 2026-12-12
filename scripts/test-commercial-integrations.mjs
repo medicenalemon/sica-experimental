@@ -53,7 +53,7 @@ test('Mercado Libre rotates credentials and updates only the configured stock lo
  assert.doesNotMatch(JSON.stringify([...storage.values()]),/access-test|rotated-test/)
 })
 
-test('commercial routes send the XLSX to stored contacts and synchronize both marketplaces idempotently',async()=>{
+test('commercial routes send PDFs and customer statements to stored contacts and synchronize both marketplaces idempotently',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'sica-commercial-')),origin='https://sica.test',password='Commercial-Only-Test-2026'
  const state=initialState();loadTextileDemo(state)
  const client=state.parties.find(p=>p.side==='cliente'),product=state.products.find(p=>p.sku==='REM-M-NEG')
@@ -65,10 +65,10 @@ test('commercial routes send the XLSX to stored contacts and synchronize both ma
  let cancelled=false
  const upstream=async(address,options)=>{
   const {origin,pathname,searchParams}=new URL(address)
-  const body=options.body?JSON.parse(options.body):undefined
+  const body=options.body instanceof FormData?options.body:options.body?JSON.parse(options.body):undefined
   calls.push({origin,pathname,method:options.method,body})
   if(origin==='https://api.resend.com')return Response.json({id:'email-id'})
-  if(origin==='https://graph.facebook.com')return Response.json({messages:[{id:'message-id'}]})
+  if(origin==='https://graph.facebook.com')return Response.json(pathname.endsWith('/media')?{id:'pdf-media-id'}:{messages:[{id:'message-id'}]})
   if(pathname==='/orders/search'){
    assert.equal(searchParams.get('seller'),'101')
    return Response.json({paging:{total:1},results:[{id:'111',seller:{id:101},status:cancelled?'cancelled':'paid',date_created:today()+'T13:00:00-03:00',currency_id:'ARS',order_items:[{item:{id:'MLA123',seller_sku:product.sku},quantity:1,unit_price:100}]}]})
@@ -80,7 +80,7 @@ test('commercial routes send the XLSX to stored contacts and synchronize both ma
   throw new Error('Ruta de proveedor inesperada: '+pathname)
  }
  const tasks=[]
- const app=await createApplication({fetchOnly:true,filename:join(dir,'sica.sqlite'),adminPassword:password,origins:[origin],bearerSessions:true,waitUntil:task=>tasks.push(task),integrationFetch:upstream,integrations:{sica:{statements:{email:{token:'email-test',from:'SICA <cuentas@example.test>'},whatsapp:{token:'wa-test',phoneNumberId:'1234',apiVersion:'v24.0',template:'cuenta_sica',language:'es_AR'}},marketplace:{mercadoLibre:{...shop,account:'101',accessToken:'ml-test'},tiendanube:{...shop,account:'102',accessToken:'tn-test',userAgent:'SICA test (test@example.test)'}}}}})
+ const app=await createApplication({fetchOnly:true,filename:join(dir,'sica.sqlite'),adminPassword:password,origins:[origin],bearerSessions:true,waitUntil:task=>tasks.push(task),integrationFetch:upstream,integrations:{sica:{statements:{email:{token:'email-test',from:'SICA <cuentas@example.test>'},whatsapp:{token:'wa-test',phoneNumberId:'1234',apiVersion:'v24.0',template:'cuenta_sica',invoiceTemplate:'comprobante_sica',language:'es_AR'}},marketplace:{mercadoLibre:{...shop,account:'101',accessToken:'ml-test'},tiendanube:{...shop,account:'102',accessToken:'tn-test',userAgent:'SICA test (test@example.test)'}}}}})
  let auth={}
  const call=(path,input,headers=auth)=>handleFetch(app,new Request(origin+'/sica-api/api/'+path,{method:input===undefined?'GET':'POST',headers:{Origin:origin,'X-SICA-Client':'web','Content-Type':'application/json',...headers},body:input===undefined?undefined:JSON.stringify(input)}))
  try{
@@ -110,6 +110,33 @@ test('commercial routes send the XLSX to stored contacts and synchronize both ma
   assert.equal(download.headers.get('cache-control'),'no-store')
   assert.equal((await readXlsx(new File([await download.arrayBuffer()],'sica.xlsx'))).rows[0].Comprobante,invoice.number)
   assert.equal((await call('statement-files/'+'a'.repeat(64)+'.xlsx',undefined,{})).status,404)
+  const write={revision:app.repository.read().revision,requestId:crypto.randomUUID(),command:{type:'document.create',document:{...invoice,observations:'Factura que se acaba de registrar'}}}
+  const saved=await (await call('commands',write)).json()
+  const sale=saved.state.documents.find(item=>item.id===saved.documentId)
+  assert.ok(sale&&sale.id!==invoice.id)
+  const retry=await (await call('commands',write)).json()
+  assert.equal(retry.duplicate,true)
+  assert.equal(retry.documentId,sale.id)
+  const pdfInput={requestId:crypto.randomUUID(),partyId:client.id,branch:sale.branchId,channel:'email',source:{invoiceId:sale.id,version:'internal'},to:'incorrecto@example.test'}
+  assert.equal((await call('statement-delivery',{...pdfInput,branch:'all'})).status,403)
+  assert.equal((await call('statement-delivery',{...pdfInput,source:{invoiceId:sale.id,version:'fiscal'}})).status,409)
+  assert.equal((await (await call('statement-delivery',pdfInput)).json()).status,'accepted')
+  assert.equal((await (await call('statement-delivery',pdfInput)).json()).status,'accepted')
+  const pdfEmails=calls.filter(call=>call.origin==='https://api.resend.com'&&call.body.attachments[0].filename.endsWith('.pdf'))
+  assert.equal(pdfEmails.length,1)
+  assert.deepEqual(pdfEmails[0].body.to,[client.email])
+  assert.match(pdfEmails[0].body.subject,/Sin validez fiscal/)
+  const pdfEmail=pdfEmails[0].body.attachments[0]
+  assert.equal(pdfEmail.filename,`SICA_INTERNO_${sale.number}.pdf`)
+  assert.equal(Buffer.from(pdfEmail.content,'base64').subarray(0,5).toString(),'%PDF-')
+  assert.equal((await (await call('statement-delivery',{...pdfInput,channel:'whatsapp'})).json()).status,'accepted')
+  const media=calls.find(call=>call.pathname.endsWith('/media')).body.get('file')
+  assert.equal(media.type,'application/pdf')
+  assert.equal(media.name,pdfEmail.filename)
+  assert.equal(Buffer.from(await media.arrayBuffer()).subarray(0,5).toString(),'%PDF-')
+  const invoiceMessage=calls.find(call=>call.body?.template?.name==='comprobante_sica').body
+  assert.equal(invoiceMessage.to,'5493811234567')
+  assert.deepEqual(invoiceMessage.template.components,[{type:'header',parameters:[{type:'document',document:{id:'pdf-media-id',filename:pdfEmail.filename}}]}])
   assert.equal((await call('marketplace/sync',{})).status,202)
   await Promise.all(tasks.splice(0))
   const status=await (await call('marketplace')).json()

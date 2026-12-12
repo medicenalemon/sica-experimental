@@ -11,7 +11,7 @@ export interface StoreValue {
   companies:CompanyChoice[]; companyId:string; selectCompany:(id:string)=>boolean;
   data: State; currentData:()=>State; session: Session | null; branch: string; setBranch: (id: string)=>void;
   error: string; notice: string; notify: (message: string)=>void;
-  transact: (path: string, action: string, detail: string, command: Command)=>Promise<boolean>;
+  transact: (path: string, action: string, detail: string, command: Command, onDocumentSaved?:(id:string)=>void)=>Promise<boolean>;
   login: (username: string, password: string, remember: boolean,terminalName?:string)=>Promise<boolean>;
   activeSessions:()=>Promise<ActiveSession[]>;
   logout: ()=>Promise<boolean>;

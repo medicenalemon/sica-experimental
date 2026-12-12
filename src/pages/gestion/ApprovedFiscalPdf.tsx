@@ -1,10 +1,12 @@
 import { useCallback, useMemo } from 'react'
 import { PdfDownload, PdfPreview } from '@/components/gestion/PdfPreview'
+import InvoiceSendActions from '@/components/gestion/InvoiceSendActions'
 import { usePdfFile } from '@/components/gestion/usePdfFile'
 import type { FiscalRecord } from '@/domain/fiscal'
+import type { Document } from '@/domain/types'
 import { useStore } from '@/state/context'
 
-export default function ApprovedFiscalPdf({documentId,record}:{documentId:string;record:FiscalRecord}) {
+export default function ApprovedFiscalPdf({documentId,record,invoice}:{documentId:string;record:FiscalRecord;invoice?:Document}) {
  const {previewFiscal,data}=useStore()
  const {model,color}=data.settings.invoiceTemplate??{}
  const authorizationKey=JSON.stringify(record)
@@ -20,6 +22,7 @@ export default function ApprovedFiscalPdf({documentId,record}:{documentId:string
   <PdfPreview file={file} error={result?.error} label="Comprobante con CAE"/>
   <div className="form-footer pdf-preview-actions">
    <PdfDownload file={file} secondary/>
+   {invoice&&record.environment==='produccion'&&!record.simulated&&<InvoiceSendActions document={invoice} version="fiscal" file={file} reference={`${String(record.point).padStart(5,'0')}-${String(record.number).padStart(8,'0')}`}/>}
   </div>
  </>
 }

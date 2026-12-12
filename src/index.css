@@ -1933,9 +1933,9 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 .section-search-results a:hover,.section-search-results a:focus-visible { background:#eff6ff; }
 .section-search-results small { display:block; color:#475569; }
 .operation-celebration { position:fixed; z-index:25; inset:auto 20px 50px auto; max-width:calc(100vw - 40px); pointer-events:none; padding:14px 20px; color:#172554; background:white; border:1px solid #93c5fd; border-radius:13px; box-shadow:0 12px 30px #0f172a28; text-align:center; }
-.operation-celebration-invoice img { display:block; width:160px; max-width:100%; height:auto; border-radius:.55rem; margin:0 auto .5rem; }
+.operation-celebration-centered { inset:auto auto max(28px, env(safe-area-inset-bottom)) 50%; transform:translateX(-50%); width:max-content; display:grid; gap:6px; }
 .operation-celebration-art { display:flex; align-items:center; justify-content:center; font-size:38px; }
-.operation-celebration-customer .operation-celebration-art { animation:operation-party .65s ease-in-out infinite alternate; }
+.operation-celebration-centered .operation-celebration-art { animation:operation-party .65s ease-in-out infinite alternate; }
 .agenda-reward-celebration { z-index:100; bottom:128px; display:grid; gap:8px; color:#502c19; border-color:#e0a56d; }
 .agenda-reward-celebration .operation-celebration-art { font-size:clamp(22px,6vw,36px); animation:operation-party .65s ease-in-out infinite alternate; }
 @keyframes operation-party { from { transform:translateY(0) scale(.95); } to { transform:translateY(-5px) scale(1.08); } }

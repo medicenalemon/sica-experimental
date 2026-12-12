@@ -2,6 +2,7 @@ import { dateLabel, money } from './constants'
 import { commercialPrintContext } from './commercial-print-context'
 import type { CommercialPrintContext } from './commercial-print-context'
 import { lineTotals } from './engine'
+import { buildInternalInvoicePdf } from './fiscal-pdf'
 import { createReceiptPdfDocument, receiptPdfLines } from './receipt-pdf'
 import type { ReceiptFonts } from './receipt-pdf'
 import { supplierOriginal, supplierOriginalLabel } from './supplier-originals'
@@ -10,7 +11,13 @@ import type { Document, State } from './types'
 const titles = {factura:'Factura',credito:'Nota de crédito',debito:'Nota de débito'} as const
 const numberFormat=new Intl.NumberFormat('es-AR',{maximumFractionDigits:6})
 
+export async function commercialPdfFile(state:State,document:Document,fonts?:ReceiptFonts,context?:CommercialPrintContext) {
+ const doc=await buildCommercialPdf(state,document,fonts,context)
+ return {name:`SICA_INTERNO_${document.number.replace(/[^\w.-]/g,'_')}.pdf`,blob:doc.output('blob')}
+}
+
 export async function buildCommercialPdf(state:State,document:Document,fonts?:ReceiptFonts,context:CommercialPrintContext=commercialPrintContext(state,document)) {
+ if(document.kind==='factura'&&document.side==='cliente')return buildInternalInvoicePdf(document,context,state.settings.invoiceTemplate,fonts)
  const doc=await createReceiptPdfDocument(fonts)
  const margin=12,width=186,bottom=273
  const title=titles[document.kind as keyof typeof titles]??'Comprobante'

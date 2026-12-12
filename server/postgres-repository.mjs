@@ -173,8 +173,12 @@ export class PostgresRepository {
   if(!Number.isSafeInteger(revision)||!/^[-a-f0-9]{36}$/.test(requestId||''))throw new ApiError(400,'Versión o identificador de solicitud inválido.')
   const commandHash=digest((restore?'restore:':'command:')+JSON.stringify(command))
   const result=await this.transaction(async()=>{
-   const {actor}=await this.auth(token),prior=(await this.query('SELECT command_hash FROM requests WHERE company_id=$1 AND user_id=$2 AND request_id=$3',[this.companyId,actor.userId,requestId])).rows[0]
-   if(prior){if(prior.command_hash!==commandHash)throw new ApiError(409,'La solicitud repetida contiene otra operación.');return {actor,duplicate:true}}
+   const {actor}=await this.auth(token),prior=(await this.query('SELECT command_hash,revision FROM requests WHERE company_id=$1 AND user_id=$2 AND request_id=$3',[this.companyId,actor.userId,requestId])).rows[0]
+   if(prior){
+    if(prior.command_hash!==commandHash)throw new ApiError(409,'La solicitud repetida contiene otra operación.')
+    const documentId=command.type==='document.create'?(await this.query("SELECT record::jsonb->>'documentId' AS id FROM audit WHERE company_id=$1 AND record::jsonb->>'revision'=$2 AND record::jsonb->>'requestId'=$3",[this.companyId,String(prior.revision),requestId])).rows[0]?.id:undefined
+    return {actor,duplicate:true,documentId}
+   }
    const current=await this.read();if(current.revision!==revision)throw new ApiError(409,'Los datos cambiaron en otra sesión. Actualizá y repetí la operación.')
    let next=structuredClone(current.state),meta
    if(restore){
@@ -197,15 +201,15 @@ export class PostgresRepository {
    }
    validateState(next);await this.assertFiscalState(next);for(const d of next.documents){delete d.fiscal;delete d.fiscalHistory}next.audit=[]
    await this.query('UPDATE companies SET revision=$1,state=$2 WHERE id=$3 AND revision=$4',[revision+1,JSON.stringify(next),this.companyId,revision])
-   await this.audit({id:crypto.randomUUID(),at:new Date().toISOString(),user:actor.name,action:meta.action,detail:meta.detail,revision:revision+1,requestId})
+   await this.audit({id:crypto.randomUUID(),at:new Date().toISOString(),user:actor.name,action:meta.action,detail:meta.detail,revision:revision+1,requestId,...(meta.documentId?{documentId:meta.documentId}:{})})
    await this.query('INSERT INTO requests(company_id,user_id,request_id,command_hash,revision) VALUES($1,$2,$3,$4,$5)',[this.companyId,actor.userId,requestId,commandHash,revision+1])
    const fresh=next.masters.users.find(u=>u.id===actor.userId&&u.active),old=current.state.masters.users.find(u=>u.id===actor.userId),signedOut=!fresh||fresh.passwordHash!==old.passwordHash
    if(signedOut)await this.logout(token)
-   return {actor:fresh?this.actor(fresh):actor,signedOut}
+   return {actor:fresh?this.actor(fresh):actor,signedOut,documentId:meta.documentId}
   })
   // Match SQLite's response even if the command disabled the current user.
   const snapshot=result.signedOut?projectState(await this.read(),result.actor):await this.publicState(result.actor)
-  return {...snapshot,...(result.duplicate?{duplicate:true}:{signedOut:result.signedOut})}
+  return {...snapshot,...(result.duplicate?{duplicate:true}:{signedOut:result.signedOut}),...(result.documentId?{documentId:result.documentId}:{})}
  }
  syncMarketplaceOrders(platform,shop,orders){return this.transaction(async()=>{
   const {revision,state}=await this.read(),result=registerMarketplaceOrders(state,platform,shop,orders)

@@ -223,6 +223,7 @@ export async function executeCommand(state:State,actor:Session,command:Command,s
  const path=commandPath(command)
  if(!canAccess(actor,path))throw new Error('Tu perfil no tiene permiso para esta operación.')
  let detail=''
+ let documentId:string|undefined
  switch(command.type) {
   case 'agenda.save':saveAgendaTask(state,actor,command.task,command.edit);detail=command.edit?'Editar tarea':'Crear tarea';break
   case 'agenda.status':setAgendaTaskStatus(state,actor,command.id,command.version,command.completed,command.fulfilled);detail=command.completed?'Completada':'Pendiente';break
@@ -254,7 +255,7 @@ export async function executeCommand(state:State,actor:Session,command:Command,s
    }
    saveMaster(state,command.key,item,actor.role);detail=String(item.name);break
   }
-  case 'document.create':{if(!['cliente','proveedor'].includes(command.document.side)||!Object.hasOwn(paths,command.document.kind))throw new Error('Tipo de comprobante inválido.');const evidence=command.document.perceptions>0?perceptionEvidence(command.perceptionJurisdiction,command.perceptionReference):undefined;const working=command.supplierOriginal?structuredClone(state):state;if(command.supplierOriginal&&(command.document.side!=='proveedor'||!['factura','credito','debito'].includes(command.document.kind)||command.document.letter==='X'))throw new Error('El original recibido sólo acompaña facturas y notas A, B o C de proveedores.');const doc=createDocument(working,{...command.document,perceptionEvidence:evidence,fiscal:undefined,fiscalHistory:undefined,accountOnly:false,responsible:actor.name},actor.role);if(command.supplierOriginal){const input={...command.supplierOriginal,documentId:doc.id,documentKind:doc.kind as import('./supplier-originals').SupplierDocumentKind,previousId:''},preview=previewSupplierOriginal(working,input);identifySupplierOriginal(working,{...input,review:supplierOriginalReview(preview)},actor);Object.assign(state,working)}detail=doc.number;break}
+  case 'document.create':{if(!['cliente','proveedor'].includes(command.document.side)||!Object.hasOwn(paths,command.document.kind))throw new Error('Tipo de comprobante inválido.');const evidence=command.document.perceptions>0?perceptionEvidence(command.perceptionJurisdiction,command.perceptionReference):undefined;const working=command.supplierOriginal?structuredClone(state):state;if(command.supplierOriginal&&(command.document.side!=='proveedor'||!['factura','credito','debito'].includes(command.document.kind)||command.document.letter==='X'))throw new Error('El original recibido sólo acompaña facturas y notas A, B o C de proveedores.');const doc=createDocument(working,{...command.document,perceptionEvidence:evidence,fiscal:undefined,fiscalHistory:undefined,accountOnly:false,responsible:actor.name},actor.role);if(command.supplierOriginal){const input={...command.supplierOriginal,documentId:doc.id,documentKind:doc.kind as import('./supplier-originals').SupplierDocumentKind,previousId:''},preview=previewSupplierOriginal(working,input);identifySupplierOriginal(working,{...input,review:supplierOriginalReview(preview)},actor);Object.assign(state,working)}detail=doc.number;documentId=doc.id;break}
   case 'cheque.save':{const existing=state.cheques.find(c=>c.id===command.cheque.id);if(!state.masters.branches.some(b=>b.id===command.cheque.branchId&&b.active)||!state.masters.banks.some(b=>b.id===command.cheque.bank)||!['Propio','Terceros'].includes(command.cheque.type))throw new Error('Datos de cheque inválidos.');saveCheque(state,existing?command.cheque:{...command.cheque,receiptId:'',paymentId:undefined,status:'En cartera'},actor.role);}detail=command.cheque.number;break
   case 'cheque.status':chequeStatus(state,command.id,command.status,actor.role,command.treasuryId);detail=`${command.id}: ${command.status}`;break
   case 'cheque.delete':detail=recycleCheque(state,actor,command.id);break
@@ -362,5 +363,5 @@ export async function executeCommand(state:State,actor:Session,command:Command,s
   case 'demo.load':requireAdmin(actor.role);loadTextileDemo(state);detail='Datos sintéticos';break
  }
  purgeExpiredRecycleEntries(state)
- return {path,action:actions[command.type],detail:detail.slice(0,500)}
+ return {path,action:actions[command.type],detail:detail.slice(0,500),...(documentId?{documentId}:{})}
 }

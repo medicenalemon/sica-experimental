@@ -179,7 +179,7 @@ export function saveAgendaTask(state: State, actor: Session, input: AgendaSaveIn
   else state.masters.agenda.push({ ...fields, id: uid(), version: 1, status: 'Pendiente' })
 }
 
-function agendaPointsFor(state:State,userId:string) {
+export function agendaPointsFor(state:State,userId:string) {
   return state.masters.agenda.reduce((total,task) => total + (task.responsible===userId && task.status==='Completada' ? Number(task.rewardPoints ?? 0) : 0),0)
 }
 

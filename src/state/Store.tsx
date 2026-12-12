@@ -27,7 +27,7 @@ function clearRemoteToken(company:string){if(!remoteBase)return;try{sessionStora
 function saveRemoteToken(company:string,token:string,remember:boolean){clearRemoteToken(company);(remember?localStorage:sessionStorage).setItem(tokenKey(company),token)}
 function savedCompany(){try{return sessionStorage.getItem(COMPANY)||''}catch{return ''}}
 const mode=import.meta.env.VITE_SICA_MODE==='local'?'local':'server'
-interface Snapshot {company:CompanyChoice;state:State;revision:number;session:Session;csrf:string;signedOut?:boolean}
+interface Snapshot {company:CompanyChoice;state:State;revision:number;session:Session;csrf:string;signedOut?:boolean;documentId?:string}
 class NetworkError extends Error {status:number;constructor(status:number,message:string){super(message);this.status=status}}
 function readState():{data:State;error:string} {
  try{const raw=localStorage.getItem(STORAGE);if(!raw)return {data:initialState(),error:''};const data=JSON.parse(raw);validateState(data);return {data,error:''}}
@@ -83,16 +83,16 @@ export function StoreProvider({children}:{children:ReactNode}) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[])
  function commit(next:State){localStorage.setItem(STORAGE,JSON.stringify(next));dataRef.current=next;setData(next)}
- async function transact(_path:string,_action:string,_detail:string,command:Command) {
+ async function transact(_path:string,_action:string,_detail:string,command:Command,onDocumentSaved?:(id:string)=>void) {
   if(pending.current){notify('Hay una operación en curso. Esperá a que termine.');return false}
   pending.current=true;setBusy(true)
   try{
    if(!ready||!session)throw new Error('Iniciá sesión para registrar operaciones.')
-   if(mode==='server'){const snapshot=await api<Snapshot>('commands',{revision:revisionRef.current,requestId:uid(),command},true);accept(snapshot);notify('Operación guardada en el servidor.');return true}
+   if(mode==='server'){const snapshot=await api<Snapshot>('commands',{revision:revisionRef.current,requestId:uid(),command},true);accept(snapshot);if(snapshot.documentId)onDocumentSaved?.(snapshot.documentId);notify('Operación guardada en el servidor.');return true}
    if(error)throw new Error(error)
    const latest=readState();if(latest.error)throw new Error(latest.error)
    if(JSON.stringify(latest.data)!==JSON.stringify(dataRef.current)&&localStorage.getItem(STORAGE)){dataRef.current=latest.data;setData(latest.data);throw new Error('Los datos cambiaron en otra pestaña. Revisá y repetí la operación.')}
-   const original=JSON.stringify(dataRef.current),next=structuredClone(dataRef.current),meta=await executeCommand(next,session,command);if(localStorage.getItem(STORAGE)&&JSON.stringify(readState().data)!==original){await reload();throw new Error('Los datos cambiaron en otra pestaña. Revisá y repetí la operación.')}validateState(next);next.audit.push({id:uid(),at:new Date().toISOString(),user:session.name,action:meta.action,detail:meta.detail});commit(next);notify(`${meta.action}: operación guardada.`);return true
+   const original=JSON.stringify(dataRef.current),next=structuredClone(dataRef.current),meta=await executeCommand(next,session,command);if(localStorage.getItem(STORAGE)&&JSON.stringify(readState().data)!==original){await reload();throw new Error('Los datos cambiaron en otra pestaña. Revisá y repetí la operación.')}validateState(next);next.audit.push({id:uid(),at:new Date().toISOString(),user:session.name,action:meta.action,detail:meta.detail});commit(next);if(meta.documentId)onDocumentSaved?.(meta.documentId);notify(`${meta.action}: operación guardada.`);return true
   }catch(e){if(e instanceof NetworkError&&[401,409].includes(e.status))await reload();notify(`Error: ${e instanceof Error?e.message:'No se pudo guardar.'}`);return false}
   finally{pending.current=false;setBusy(false)}
  }
@@ -124,7 +124,7 @@ export function StoreProvider({children}:{children:ReactNode}) {
  const statementDeliveryStatus=useCallback(async()=>mode==='server'?api<import('@/domain/statement-delivery').StatementDeliveryStatus>('statement-delivery'):{email:false,whatsapp:false},[])
  async function sendStatement(input:import('@/domain/statement-delivery').StatementDeliveryInput){
   if(mode!=='server')throw new Error('El envío automático requiere el servidor.')
-  return api<import('@/domain/statement-delivery').StatementDeliveryResult>('statement-delivery',input)
+  return api<import('@/domain/statement-delivery').StatementDeliveryResult>('statement-delivery',input,'invoiceId' in input.source)
  }
  const marketplaceStatus=useCallback(async()=>mode==='server'?api<Partial<Record<import('@/domain/ecommerce').Marketplace,import('@/domain/ecommerce').MarketplaceSync>>>('marketplace'):{},[])
  async function syncMarketplaces(){
