@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { agendaRewardsPath } from '@/domain/agenda'
+import { agendaRewardsPath, participatesInRewards } from '@/domain/agenda'
 import type { AgendaRewardNotice } from '@/domain/agenda'
 import { useStore } from '@/state/context'
 
@@ -29,6 +29,7 @@ function RewardNotice({notice}:{notice:AgendaRewardNotice}) {
 
 export default function AgendaRewardCelebration() {
  const {data,session} = useStore()
+ if(!participatesInRewards(data.masters.users.find(user=>user.id===session?.userId)))return null
  const notice=data.agendaRewardNotices?.find(item=>item.userId===session?.userId&&!item.seen)
  return notice?<RewardNotice key={notice.id} notice={notice}/>:null
 }

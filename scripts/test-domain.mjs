@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { test, after } from 'node:test'
 if(!globalThis.crypto)globalThis.crypto=webcrypto
 const dir=mkdtempSync(join(tmpdir(),'sica-domain-'))
-for(const name of ['receipt-print','commercial-print-context','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','product-sku','files','account-statements','contact-drafts','recycle-bin','recycle-operations','document-numbering','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','invoice-template','commands','auth','modules']) {
+for(const name of ['receipt-print','commercial-print-context','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','product-sku','files','account-statements','contact-drafts','recycle-bin','recycle-operations','document-numbering','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','calculator','invoice-template','commands','auth','modules']) {
  const source=readFileSync(resolve(`src/domain/${name}.ts`),'utf8')
  writeFileSync(join(dir,`${name}.js`),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)
 }
@@ -1853,6 +1853,70 @@ test('agenda rewards score local deadlines, stay with the assignee and record a 
  assert.equal(agendaRewardTotals(state,employee)[0].points,15)
  assert.equal(inactiveAgendaRewardHistory(state,admin,employee.userId),null)
  validateState(JSON.parse(JSON.stringify(state)))
+})
+
+test('reward participation keeps past credits and records strict collection tiers once per operation',async()=>{
+ const {executeCommand}=require(join(dir,'commands.js'))
+ const {agendaPointsFor,recordOperationReward,agendaRewardTotals,inactiveAgendaRewardHistory,saveAgendaTask,setAgendaTaskStatus}=require(join(dir,'agenda.js'))
+ const {recycleDocument,restoreRecycleEntry}=require(join(dir,'recycle-bin.js'))
+ const {state,invoice,receiptInput}=receiptPrintFixture({initialState,loadTextileDemo,...engine},'2026-10-18',false)
+ const admin={userId:'admin',name:'Administrador',role:'Administrador General',permissions:[]}
+ const actor={userId:'reward-operator',name:'Operador de ensayo',role:'Personalizado',permissions:['/clientes/ventas','/clientes/cobros']}
+ const account={id:actor.userId,name:actor.name,username:'reward-operator',role:actor.role,permissions:actor.permissions.join(','),active:true}
+ await assert.rejects(()=>executeCommand(state,admin,{type:'users.save',item:account,password:'test-07'}),/entre 8 y 1024/)
+ const password='test_008'
+ await executeCommand(state,admin,{type:'users.save',item:account,password})
+ assert.equal(state.masters.users.find(user=>user.id===actor.userId).rewardsEnabled,false)
+ const sell=()=>executeCommand(state,actor,{type:'document.create',document:{...invoice,letter:'X'}})
+ await sell()
+ assert.equal(agendaPointsFor(state,actor.userId),0)
+ await executeCommand(state,admin,{type:'users.save',item:{...account,rewardsEnabled:true}})
+ state.settings.agendaReward={points:5,prize:'Chocolate'}
+ const sale=await sell()
+ const posted=state.documents.find(document=>document.id===sale.documentId)
+ recordOperationReward(state,actor,posted)
+ assert.deepEqual(state.operationRewards.map(entry=>entry.points),[5])
+ async function collect(amount){
+  return await executeCommand(state,actor,{type:'document.create',document:{...receiptInput,allocations:[],payments:[{method:'Efectivo',treasuryId:'caja-principal',reference:'',amount}]}})
+ }
+ for(const amount of [25_000_000,25_000_001,50_000_000,50_000_001,100_000_000,100_000_001])await collect(amount)
+ assert.deepEqual(state.operationRewards.map(entry=>entry.points),[5,5,5,7,7,10])
+ assert.equal(agendaPointsFor(state,actor.userId),39)
+ assert.equal(state.agendaRewardNotices.length,1)
+ recycleDocument(state,admin,sale.documentId)
+ assert.equal(agendaPointsFor(state,actor.userId),34)
+ assert.equal(state.operationRewards[0].voided,true)
+ validateState(JSON.parse(JSON.stringify(state)))
+ restoreRecycleEntry(state,admin,state.recycleBin.at(-1).id)
+ assert.equal(agendaPointsFor(state,actor.userId),39)
+ await executeCommand(state,admin,{type:'users.save',item:{...account,rewardsEnabled:false}})
+ await collect(100_000_001)
+ saveAgendaTask(state,admin,{name:'Prueba fuera de recompensas',description:'',date:'2026-10-18',reminderDays:0,responsible:actor.userId})
+ setAgendaTaskStatus(state,admin,state.masters.agenda.at(-1).id,1,true,true,new Date('2026-10-18T15:00:00Z'))
+ assert.equal(agendaPointsFor(state,actor.userId),39)
+ assert.equal(state.operationRewards.length,6)
+ assert.ok(!agendaRewardTotals(state,admin).some(user=>user.id===actor.userId))
+ assert.equal(inactiveAgendaRewardHistory(state,admin,actor.userId).operations.length,6)
+ assert.equal(state.agendaRewardNotices.length,1)
+ validateState(JSON.parse(JSON.stringify(state)))
+})
+
+test('standard calculator supports localized entry, percent, memory, repeated results and recovery from errors',()=>{
+ const {calculatorReducer,calculatorStart,calculatorLabel}=require(join(dir,'calculator.js'))
+ const apply=(keys,start=calculatorStart())=>keys.reduce(calculatorReducer,start)
+ const sum=apply(['2','0','0','+','1','0','%','=','='])
+ assert.equal(sum.entry,'240')
+ assert.equal(sum.history[0].expression,'220 + 20 =')
+ const decimal=apply(['0','.','1','+','0','.','2','='])
+ assert.equal(calculatorLabel(decimal.entry),'0,3')
+ assert.equal(apply(['9','√','x²','1/x']).entry,'0.11111111111111')
+ const memory=apply(['8','MS','C','2','M+','C','MR'])
+ assert.equal(memory.entry,'10')
+ assert.equal(apply(['M−','MR'],memory).entry,'0')
+ const bad=apply(['1','÷','0','='])
+ assert.equal(bad.error,'No se puede dividir por cero')
+ assert.equal(apply(['7','+','3','='],bad).entry,'10')
+ assert.equal(apply(['1','5','−','2','CE','3','=']).entry,'12')
 })
 
 test('free-text CUIT is accepted on counterparties and archive preserves their historical movements',()=>{

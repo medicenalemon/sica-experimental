@@ -1,6 +1,6 @@
 import { purgeExpiredRecycleEntries, recycleBinPath, recycleCheque, recycleDocument, recycleParty, recycleTransfer, restoreRecycleEntry } from './recycle-bin'
 import {assertDocumentSide} from './document-rules'
-import {acknowledgeAgendaReward,agendaPath,agendaRewardsPath,saveAgendaTask,setAgendaTaskStatus,validateAgendaRewardConfig} from './agenda'
+import {acknowledgeAgendaReward,agendaPath,agendaRewardsPath,recordOperationReward,saveAgendaTask,setAgendaTaskStatus,validateAgendaRewardConfig} from './agenda'
 import type { AgendaRewardConfig } from './agenda'
 import type {AgendaSaveInput} from './agenda'
 import {preserveTaxCertificate,taxCertificatePath} from './tax-certificates'
@@ -67,7 +67,7 @@ import { importSpecs, processImport } from './imports'
 import { loadTextileDemo } from './demo'
 import { modules } from './modules'
 import { uid, roles, taxRates, provinces } from './constants'
-import { derivePassword } from './auth'
+import { derivePassword, existingUserPasswordMin, newUserPasswordMin } from './auth'
 
 export type Command =
  | {type:'agenda.save';task:AgendaSaveInput;edit?:{id:string;version:number}}
@@ -255,7 +255,7 @@ export async function executeCommand(state:State,actor:Session,command:Command,s
    }
    saveMaster(state,command.key,item,actor.role);detail=String(item.name);break
   }
-  case 'document.create':{if(!['cliente','proveedor'].includes(command.document.side)||!Object.hasOwn(paths,command.document.kind))throw new Error('Tipo de comprobante inválido.');const evidence=command.document.perceptions>0?perceptionEvidence(command.perceptionJurisdiction,command.perceptionReference):undefined;const working=command.supplierOriginal?structuredClone(state):state;if(command.supplierOriginal&&(command.document.side!=='proveedor'||!['factura','credito','debito'].includes(command.document.kind)||command.document.letter==='X'))throw new Error('El original recibido sólo acompaña facturas y notas A, B o C de proveedores.');const doc=createDocument(working,{...command.document,perceptionEvidence:evidence,fiscal:undefined,fiscalHistory:undefined,accountOnly:false,responsible:actor.name},actor.role);if(command.supplierOriginal){const input={...command.supplierOriginal,documentId:doc.id,documentKind:doc.kind as import('./supplier-originals').SupplierDocumentKind,previousId:''},preview=previewSupplierOriginal(working,input);identifySupplierOriginal(working,{...input,review:supplierOriginalReview(preview)},actor);Object.assign(state,working)}detail=doc.number;documentId=doc.id;break}
+  case 'document.create':{if(!['cliente','proveedor'].includes(command.document.side)||!Object.hasOwn(paths,command.document.kind))throw new Error('Tipo de comprobante inválido.');const evidence=command.document.perceptions>0?perceptionEvidence(command.perceptionJurisdiction,command.perceptionReference):undefined;const working=command.supplierOriginal?structuredClone(state):state;if(command.supplierOriginal&&(command.document.side!=='proveedor'||!['factura','credito','debito'].includes(command.document.kind)||command.document.letter==='X'))throw new Error('El original recibido sólo acompaña facturas y notas A, B o C de proveedores.');const doc=createDocument(working,{...command.document,perceptionEvidence:evidence,fiscal:undefined,fiscalHistory:undefined,accountOnly:false,responsible:actor.name},actor.role);if(command.supplierOriginal){const input={...command.supplierOriginal,documentId:doc.id,documentKind:doc.kind as import('./supplier-originals').SupplierDocumentKind,previousId:''},preview=previewSupplierOriginal(working,input);identifySupplierOriginal(working,{...input,review:supplierOriginalReview(preview)},actor);Object.assign(state,working)}recordOperationReward(state,actor,doc);detail=doc.number;documentId=doc.id;break}
   case 'cheque.save':{const existing=state.cheques.find(c=>c.id===command.cheque.id);if(!state.masters.branches.some(b=>b.id===command.cheque.branchId&&b.active)||!state.masters.banks.some(b=>b.id===command.cheque.bank)||!['Propio','Terceros'].includes(command.cheque.type))throw new Error('Datos de cheque inválidos.');saveCheque(state,existing?command.cheque:{...command.cheque,receiptId:'',paymentId:undefined,status:'En cartera'},actor.role);}detail=command.cheque.number;break
   case 'cheque.status':chequeStatus(state,command.id,command.status,actor.role,command.treasuryId);detail=`${command.id}: ${command.status}`;break
   case 'cheque.delete':detail=recycleCheque(state,actor,command.id);break
@@ -353,8 +353,10 @@ export async function executeCommand(state:State,actor:Session,command:Command,s
    requireAdmin(actor.role);const input=command.item,old=state.masters.users.find(u=>u.id===input.id)
    if(!String(input.name||'').trim()||!String(input.username||'').trim()||!roles.some(role=>role===input.role)||typeof input.active!=='boolean')throw new Error('Datos de usuario inválidos.')
    if(state.masters.users.some(u=>u.id!==input.id&&String(u.username).toLowerCase()===String(input.username).trim().toLowerCase()))throw new Error('El nombre de usuario ya existe.')
-   const item:Master={...old,id:input.id||uid(),name:String(input.name).trim(),username:String(input.username).trim(),role:input.role,active:input.active,permissions:String(input.permissions||'')}
-   if(command.password!==undefined&&command.password!==''){if(command.password.length<12||command.password.length>1024)throw new Error('La contraseña debe tener entre 12 y 1024 caracteres.');item.salt=uid();item.passwordIterations=600000;item.passwordHash=await derivePassword(command.password,String(item.salt),600000)}
+   if(input.rewardsEnabled!==undefined&&typeof input.rewardsEnabled!=='boolean')throw new Error('La adhesión a recompensas es inválida.')
+   const item:Master={...old,id:input.id||uid(),name:String(input.name).trim(),username:String(input.username).trim(),role:input.role,active:input.active,permissions:String(input.permissions||''),rewardsEnabled:input.rewardsEnabled??Boolean(old&&old.rewardsEnabled!==false)}
+   const passwordMin=old?existingUserPasswordMin:newUserPasswordMin
+   if(command.password!==undefined&&command.password!==''){if(typeof command.password!=='string'||command.password.length<passwordMin||command.password.length>1024)throw new Error(`La contraseña debe tener entre ${passwordMin} y 1024 caracteres.`);item.salt=uid();item.passwordIterations=600000;item.passwordHash=await derivePassword(command.password,String(item.salt),600000)}
    else if(!old)throw new Error('La contraseña es obligatoria para un nuevo usuario.')
    if(old)saveMaster(state,'users',item,actor.role);else state.masters.users.push(item);detail=String(item.username);break
   }

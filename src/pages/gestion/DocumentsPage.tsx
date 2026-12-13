@@ -22,11 +22,11 @@ import { cents, dateLabel, money, paymentMethods, taxRates, taxTypes, today, uid
 import { Page, Panel, Field, Hint, DataTable, Back, Modal } from '@/components/gestion/UI'
 import { exportPdf } from '@/domain/files'
 import { downloadAccountStatement } from '@/domain/account-statements'
-import { agendaPointsFor } from '@/domain/agenda'
+import { agendaPointsFor, participatesInRewards } from '@/domain/agenda'
 import OperationCelebration from '@/components/gestion/OperationCelebration'
 import RegisteredInvoice from '@/components/gestion/RegisteredInvoice'
 
-type SavedOperation={kind:'invoice';documentId:string}|{kind:'collection';amount:number;points:number}
+type SavedOperation={kind:'invoice';documentId:string;earned?:number}|{kind:'collection';amount:number;points?:number;earned?:number}
 const labels:Record<Kind,string>={factura:'Factura',credito:'Nota de crédito',debito:'Nota de débito',cobro:'Recibo de cobro',pago:'Orden de pago',pedido:'Nota de pedido',remito:'Remito','orden-compra':'Orden de compra',saldo:'Saldo inicial'}
 export default function DocumentsPage({side,kind,form=false,notes=false}:{side:Side;kind:Kind;form?:boolean;notes?:boolean}) {
  const {data,branch,session,mode}=useStore(),[params]=useSearchParams()
@@ -129,7 +129,10 @@ function DocumentForm({side,kind,listPath}:{side:Side;kind:Kind;listPath:string}
    const snapshot=currentData()
    const registered=snapshot.documents.find(document=>document.id===documentId)
    if(registered){
-    savedOperation=kind==='factura'?{kind:'invoice',documentId:registered.id}:{kind:'collection',amount:registered.total,points:agendaPointsFor(snapshot,session!.userId)}
+    const user=snapshot.masters.users.find(item=>item.id===session!.userId)
+    const earned=snapshot.operationRewards?.find(entry=>entry.documentId===registered.id&&!entry.voided)?.points
+    const points=user&&participatesInRewards(user)?agendaPointsFor(snapshot,user.id):undefined
+    savedOperation=kind==='factura'?{kind:'invoice',documentId:registered.id,earned}:{kind:'collection',amount:registered.total,points,earned}
    }else notify('La operación se guardó. Abrila desde el listado para ver el comprobante.')
    if(kind==='cobro'&&canAccess(session,'/clientes/cuenta-corriente')){
     const statementParty=snapshot.parties.find(item=>item.id===partyId)

@@ -1,4 +1,5 @@
 import { uid } from './constants'
+import { setOperationRewardVoided } from './agenda'
 import { commercialPrintContext } from './commercial-print-context'
 import type { CommercialPrintContext } from './commercial-print-context'
 import { archiveParty } from './engine'
@@ -141,6 +142,7 @@ export function recycleDocument(state: State, actor: Session, id: string, now = 
  const operation = structuredClone(captureDocumentRemoval(state, document))
  const invoiceContext = document.kind === 'factura' ? commercialPrintContext(state, document) : undefined
  removeOperation(state, operation)
+ setOperationRewardVoided(state,id,true)
  ;(state.recycleBin ??= []).push({ id: uid(), userId: actor.userId, deletedAt: now, label: document.number, kind, operation, ...(invoiceContext&&{invoiceContext}) })
  return document.number
 }
@@ -173,6 +175,7 @@ export function restoreRecycleEntry(state: State, actor: Session, id: string, no
  } else {
   if (!('operation' in entry) || !entry.operation) throw new Error('La operación conservada no está disponible.')
   restoreOperation(state, entry.operation)
+  setOperationRewardVoided(state,entry.operation.originId,false)
  }
  state.recycleBin = state.recycleBin!.filter(item => item.id !== entry.id)
  return entry.label

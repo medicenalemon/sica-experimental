@@ -1936,6 +1936,46 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 .operation-celebration-centered { inset:auto auto max(28px, env(safe-area-inset-bottom)) 50%; transform:translateX(-50%); width:max-content; display:grid; gap:6px; }
 .operation-celebration-art { display:flex; align-items:center; justify-content:center; font-size:38px; }
 .operation-celebration-centered .operation-celebration-art { animation:operation-party .65s ease-in-out infinite alternate; }
+
+.calculator-workspace { display:grid; grid-template-columns:minmax(0,390px) minmax(0,1fr); align-items:start; gap:24px; }
+.sica-calculator { position:relative; width:100%; max-width:390px; min-width:0; padding:5px; color:#111827; background:#f3f4f6; border:1px solid #d9dce1; border-radius:13px; box-shadow:0 4px 19px #17255416; font-family:"Segoe UI",Arial,sans-serif; }
+.sica-calculator:focus { outline:none; }
+.sica-calc-display { display:flex; flex-direction:column; height:153px; padding-bottom:13px; text-align:right; }
+.sica-calc-top { display:flex; align-items:center; flex-shrink:0; gap:10px; min-height:34px; padding-inline:6px; }
+.sica-calc-top h2 { margin:0; text-align:left; font-size:15px; font-weight:600; line-height:1; }
+.sica-calculator button { font:inherit; cursor:pointer; color:inherit; border:0; border-radius:6px; background:#eaebef; }
+.sica-calculator button:hover,.sica-calculator button[aria-pressed="true"] { background:#dfe2e8; }
+.sica-calculator button:focus-visible,.sica-calc-menu a:focus-visible { outline:2px solid #2563eb; outline-offset:-2px; }
+.sica-calculator button:disabled { cursor:default; }
+.sica-calc-top button { display:grid; place-items:center; width:32px; height:32px; padding:0; background:transparent; }
+.sica-calc-history-toggle { margin-left:auto; }
+.sica-calc-expression { min-height:20px; margin-top:auto; padding-inline:14px; color:#4b5563; font-size:14px; line-height:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sica-calc-display output { display:block; padding-inline:12px 14px; color:inherit; font-size:56px; font-weight:500; line-height:1.15; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.sica-calc-display output.sica-calc-long { font-size:clamp(14px,5vw,29px); }
+.sica-calc-display output.sica-calc-error { font-size:19px; padding-block:10px; }
+.sica-calc-memory,.sica-calc-functions,.sica-calc-keys { display:grid; gap:2px; grid-template-columns:repeat(4,minmax(0,1fr)); }
+.sica-calc-memory { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.sica-calc-memory button { min-height:34px; font-size:15px; }
+.sica-calc-functions,.sica-calc-keys { margin-top:3px; }
+.sica-calc-functions button { min-height:46px; font-size:16px; }
+.sica-calc-keys button { min-height:47px; font-size:16px; }
+.sica-calc-keys button.sica-calc-digit { background:white; font-size:21px; }
+.sica-calc-keys button.sica-calc-digit:hover { background:#f9fafb; }
+.sica-calc-keys button.sica-calc-operator,.sica-calc-keys button.sica-calc-equals { font-size:21px; }
+.sica-calc-keys button.sica-calc-equals { background:#2563eb; color:white; }
+.sica-calc-keys button.sica-calc-equals:hover { background:#1d4ed8; }
+.sica-calc-menu,.sica-calc-drawer { padding:10px; border:1px solid #d9dce1; border-radius:8px; background:#f3f4f6; }
+.sica-calc-menu { position:absolute; z-index:2; inset:40px auto auto 7px; display:grid; min-width:212px; box-shadow:0 4px 16px #17255420; }
+.sica-calc-menu button,.sica-calc-menu a { padding:8px; text-align:left; color:inherit; text-decoration:none; font-size:14px; }
+.sica-calc-menu a:hover { background:#e5e7eb; border-radius:6px; }
+.sica-calc-drawer { margin-top:3px; min-height:74px; }
+.sica-calc-drawer-heading { display:flex; align-items:center; justify-content:space-between; }
+.sica-calc-drawer-heading button { display:grid; place-items:center; width:30px; height:30px; }
+.sica-calc-drawer ul { display:grid; gap:6px; list-style:none; padding:0; margin:8px 0 0; max-height:170px; overflow:auto; }
+.sica-calc-drawer li button { width:100%; text-align:right; padding:6px 9px; overflow-wrap:anywhere; }
+.sica-calc-drawer li small { display:block; color:#4b5563; }
+.sica-calc-drawer p { color:#4b5563; margin:8px 0 0; }
+@media (max-width:1000px){ .calculator-workspace { grid-template-columns:minmax(0,1fr); } }
 .agenda-reward-celebration { z-index:100; bottom:128px; display:grid; gap:8px; color:#502c19; border-color:#e0a56d; }
 .agenda-reward-celebration .operation-celebration-art { font-size:clamp(22px,6vw,36px); animation:operation-party .65s ease-in-out infinite alternate; }
 @keyframes operation-party { from { transform:translateY(0) scale(.95); } to { transform:translateY(-5px) scale(1.08); } }

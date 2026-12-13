@@ -161,7 +161,7 @@ export default function AgendaPage() {
             {users.filter(user => user.active || user.id === editor.defaults.responsible).map(user => <option key={user.id} value={user.id}>{user.name}{!user.active && ' (inactivo)'}</option>)}
           </select></Field></div> : <Field label="Responsable"><input value={session?.name ?? ''} readOnly /></Field>}
           <div className="agenda-field-full"><Field label="Descripción de tarea"><textarea name="description" rows={3} maxLength={1000} defaultValue={editor.defaults.description} /></Field></div>
-          <div className="agenda-field-full"><strong>Sistema de recompensas</strong><p className="muted">10 puntos en plazo, 5 fuera de plazo y 0 si no se cumple la consigna. El puntaje se asigna al completar la tarea.</p></div>
+          <div className="agenda-field-full"><strong>Sistema de recompensas</strong><p className="muted">Si el responsable está adherido, completar la tarea suma 10 puntos en plazo y 5 fuera de plazo. Si no se cumple la consigna, el puntaje es 0.</p></div>
         </div>
         <div className="form-footer">
           <button type="button" className="button secondary" disabled={busy} onClick={() => setEditor(null)}>Cancelar</button>

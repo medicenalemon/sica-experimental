@@ -8,7 +8,7 @@ import {assetInflationSources} from '../.server/domain/asset-inflation.js'
 import { canAccess } from '../.server/domain/permissions.js'
 import { modules } from '../.server/domain/modules.js'
 import {documentPath} from '../.server/domain/commands.js'
-import {canManageAgendaTask} from '../.server/domain/agenda.js'
+import {canManageAgendaTask,participatesInRewards} from '../.server/domain/agenda.js'
 import {expiredRecycleEntriesForUser,publicRecycleEntries} from '../.server/domain/recycle-bin.js'
 import {payrollReceiptPath} from '../.server/domain/payroll-receipts.js'
 
@@ -19,8 +19,9 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
   if(state.recycleBin)state.recycleBin=publicRecycleEntries(state,actor,now)
   delete state.retiredDocumentSequences
   state.masters.agenda=state.masters.agenda.filter(task=>canManageAgendaTask(task,actor))
+  if(state.operationRewards&&!admin)state.operationRewards=state.operationRewards.filter(entry=>entry.userId===actor.userId)
   if(state.agendaRewardNotices){
-   const inactiveUsers=new Set(admin?state.masters.users.filter(user=>user.active===false).map(user=>user.id):[])
+   const inactiveUsers=new Set(admin?state.masters.users.filter(user=>!participatesInRewards(user)).map(user=>user.id):[])
    state.agendaRewardNotices=state.agendaRewardNotices.filter(notice=>(notice.userId===actor.userId&&!notice.seen)||inactiveUsers.has(notice.userId))
   }
   if(!allowed(payrollReceiptPath))delete state.payrollReceiptTemplates
@@ -105,7 +106,7 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
   if(!allowed('/importaciones/historial'))state.imports=[]
   state.audit=allowed('/administracion/auditoria')?auditRecords():[]
   for(const key of Object.keys(state.masters))if(!admin&&!needed.has(key))state.masters[key]=[]
-  state.masters.users=state.masters.users.map(u=>{const {passwordHash,salt,passwordIterations,...safe}=u;void passwordHash;void salt;void passwordIterations;return admin?safe:{id:u.id,name:u.name,active:u.active}})
+  state.masters.users=state.masters.users.map(u=>{const {passwordHash,salt,passwordIterations,...safe}=u;void passwordHash;void salt;void passwordIterations;return admin?safe:{id:u.id,name:u.name,active:u.active,...(u.id===actor.userId&&u.rewardsEnabled!==undefined?{rewardsEnabled:u.rewardsEnabled}:{})}})
   if(!admin&&!vatLedgerReadable&&!salesLedgerReadable&&!allowed('/contabilidad/configuracion')&&!inventoryCostReadable&&!serviceReadable&&!revenueReadable)state.settings.accountMap={}
   return {revision,state,session:actor}
  }

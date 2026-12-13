@@ -1461,7 +1461,7 @@ test('receipt print HTTP captures authoritative context, isolates it by receipt 
 })
 
 test('agenda isolates tasks by assignee and preserves changes across updates and retries',async()=>{
- const user={id:'agenda-user',name:'Usuario de agenda',username:'agendauser',role:'Personalizado',active:true,permissions:''}
+ const user={id:'agenda-user',name:'Usuario de agenda',username:'agendauser',role:'Personalizado',active:true,rewardsEnabled:true,permissions:''}
  const userPassword='Agenda-Only-Test-2026'
  assert.equal((await command(admin,{type:'users.save',item:user,password:userPassword})).status,200)
  const assignee=await login(user.username,userPassword)

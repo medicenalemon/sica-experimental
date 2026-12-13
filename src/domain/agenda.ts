@@ -1,5 +1,5 @@
 import { uid } from './constants'
-import type { Master, Session, State } from './types'
+import type { Document, Master, Session, State } from './types'
 
 export const agendaPath = '/administracion/agenda'
 export const taskRoulettePath = '/administracion/ruleta-tareas'
@@ -12,6 +12,15 @@ const legacyPriorities = { Baja: 1, Media: 3, Alta: 5 } as const
 
 export interface AgendaRewardConfig { points: number; prize: string }
 export interface AgendaRewardNotice extends AgendaRewardConfig { id: string; userId: string; seen?: true }
+export interface OperationReward {
+  documentId: string
+  reference: string
+  kind: 'factura'|'cobro'
+  userId: string
+  recordedAt: string
+  points: 5|7|10
+  voided?: true
+}
 export const defaultAgendaReward: Readonly<AgendaRewardConfig> = { points: 50, prize: 'Chocolate' }
 export const agendaColors = [
   { value:'#2563eb', label:'Azul' }, { value:'#7c3aed', label:'Violeta' },
@@ -179,25 +188,70 @@ export function saveAgendaTask(state: State, actor: Session, input: AgendaSaveIn
   else state.masters.agenda.push({ ...fields, id: uid(), version: 1, status: 'Pendiente' })
 }
 
+export function participatesInRewards(user:Master|undefined) {
+  return Boolean(user?.active && user.rewardsEnabled!==false)
+}
+
 export function agendaPointsFor(state:State,userId:string) {
-  return state.masters.agenda.reduce((total,task) => total + (task.responsible===userId && task.status==='Completada' ? Number(task.rewardPoints ?? 0) : 0),0)
+  const taskPoints=state.masters.agenda.reduce((total,task) => total + (task.responsible===userId && task.status==='Completada' ? Number(task.rewardPoints ?? 0) : 0),0)
+  return (state.operationRewards??[]).reduce((total,entry)=>total+(entry.userId===userId&&!entry.voided?entry.points:0),taskPoints)
+}
+
+function checkRewardMilestone(state:State,userId:string) {
+  const goal=state.settings.agendaReward??defaultAgendaReward
+  if(participatesInRewards(state.masters.users.find(user=>user.id===userId))&&agendaPointsFor(state,userId)>=goal.points&&
+    !state.agendaRewardNotices?.some(notice=>notice.userId===userId&&notice.points===goal.points&&notice.prize===goal.prize)){
+    ;(state.agendaRewardNotices??=[]).push({id:uid(),userId,...goal})
+  }
+}
+
+function salesRewardPoints(kind:OperationReward['kind'],total:number):OperationReward['points']|0 {
+  if(kind==='factura')return 5
+  if(total>100_000_000)return 10
+  if(total>50_000_000)return 7
+  if(total>25_000_000)return 5
+  return 0
+}
+
+export function recordOperationReward(state:State,actor:Session,document:Document,now=new Date()) {
+  if(document.side!=='cliente'||document.accountOnly||(document.kind!=='factura'&&document.kind!=='cobro')||
+    !participatesInRewards(state.masters.users.find(user=>user.id===actor.userId))||
+    state.operationRewards?.some(entry=>entry.documentId===document.id))return
+  const points=salesRewardPoints(document.kind,document.total)
+  if(!points)return
+  ;(state.operationRewards??=[]).push({documentId:document.id,reference:document.number,kind:document.kind,userId:actor.userId,recordedAt:now.toISOString(),points})
+  checkRewardMilestone(state,actor.userId)
+}
+
+export function setOperationRewardVoided(state:State,documentId:string,voided:boolean) {
+  const entry=state.operationRewards?.find(item=>item.documentId===documentId)
+  if(!entry)return
+  if(voided)entry.voided=true
+  else {delete entry.voided;checkRewardMilestone(state,entry.userId)}
 }
 
 export function agendaRewardTotals(state:State,actor:Session|null,scope:'active'|'inactive'='active') {
   if (!actor || (scope==='inactive'&&actor.role!=='Administrador General')) return []
-  return state.masters.users.filter(user=>user.active===(scope==='active') && (user.id===actor.userId||actor.role==='Administrador General'))
+  return state.masters.users.filter(user=>participatesInRewards(user)===(scope==='active') && (user.id===actor.userId||actor.role==='Administrador General'))
     .map(user=>({id:user.id,name:String(user.name),points:agendaPointsFor(state,user.id)}))
     .sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name,'es-AR'))
 }
 
 export function inactiveAgendaRewardHistory(state:State,actor:Session|null,userId:string) {
   if (actor?.role!=='Administrador General') return null
-  const user=state.masters.users.find(item=>item.id===userId&&item.active===false)
+  if(participatesInRewards(state.masters.users.find(item=>item.id===userId)))return null
+  return agendaRewardHistory(state,actor,userId)
+}
+
+export function agendaRewardHistory(state:State,actor:Session|null,userId:string) {
+  if(!actor||(actor.role!=='Administrador General'&&actor.userId!==userId))return null
+  const user=state.masters.users.find(item=>item.id===userId)
   if (!user) return null
   const tasks=agendaTasks(state,actor).filter(task=>task.responsible===userId&&task.completed)
     .sort((a,b)=>(b.completedAt??'').localeCompare(a.completedAt??'') || b.date.localeCompare(a.date) || a.title.localeCompare(b.title,'es-AR'))
   const awards=(state.agendaRewardNotices??[]).filter(notice=>notice.userId===userId)
-  return {name:String(user.name),points:agendaPointsFor(state,userId),tasks,awards}
+  const operations=(state.operationRewards??[]).filter(item=>item.userId===userId).sort((a,b)=>b.recordedAt.localeCompare(a.recordedAt))
+  return {name:String(user.name),points:agendaPointsFor(state,userId),tasks,awards,operations}
 }
 
 export function setAgendaTaskStatus(state: State, actor: Session, id: string, version: number, completed: boolean, fulfilled?: boolean, now = new Date()): void {
@@ -212,16 +266,12 @@ export function setAgendaTaskStatus(state: State, actor: Session, id: string, ve
     return
   }
   task.completedAt = now.toISOString()
+  const userId = String(task.responsible || '')
+  if (fulfilled === undefined||!participatesInRewards(state.masters.users.find(user=>user.id===userId))) return
   const {day,time} = agendaDateTime(now)
-  if (fulfilled === undefined) return
   const onTime = isCalendarDate(task.date) && (day < task.date || (day === task.date && time <= (isTime(task.time) ? task.time : '23:59')))
   task.rewardPoints = fulfilled ? (onTime ? 10 : 5) : 0
-  const userId = String(task.responsible || '')
-  const goal = state.settings.agendaReward ?? defaultAgendaReward
-  if (userId && task.rewardPoints > 0 && agendaPointsFor(state,userId) >= goal.points &&
-    !state.agendaRewardNotices?.some(notice=>notice.userId===userId&&notice.points===goal.points&&notice.prize===goal.prize)) {
-    ;(state.agendaRewardNotices ??= []).push({id:uid(),userId,...goal})
-  }
+  if(task.rewardPoints>0)checkRewardMilestone(state,userId)
 }
 
 export function acknowledgeAgendaReward(state:State,actor:Session,id:string) {
@@ -236,6 +286,23 @@ export function validateAgendaRewardConfig(config:AgendaRewardConfig) {
 }
 
 export function validateAgendaRewards(state:State) {
+  if(state.masters.users.some(user=>user.rewardsEnabled!==undefined&&typeof user.rewardsEnabled!=='boolean'))throw new Error('La adhesión a recompensas es inválida.')
+  if(state.operationRewards!==undefined){
+    if(!Array.isArray(state.operationRewards))throw new Error('El historial de puntos por operación es inválido.')
+    const documents=new Map(state.documents.map(document=>[document.id,document]))
+    const ids=new Set<string>()
+    for(const entry of state.operationRewards){
+      const document=documents.get(entry?.documentId)
+      if(!entry||typeof entry.documentId!=='string'||!entry.documentId||ids.has(entry.documentId)||typeof entry.userId!=='string'||!entry.userId||
+        typeof entry.reference!=='string'||!entry.reference||typeof entry.recordedAt!=='string'||!Number.isFinite(Date.parse(entry.recordedAt))||
+        (entry.kind!=='factura'&&entry.kind!=='cobro')||![5,7,10].includes(entry.points)||entry.kind==='factura'&&entry.points!==5||
+        (entry.voided===true?Boolean(document):entry.voided!==undefined||!document||document.side!=='cliente'||document.accountOnly||
+          document.kind!==entry.kind||document.number!==entry.reference||salesRewardPoints(entry.kind,document.total)!==entry.points)){
+        throw new Error('El historial de puntos por operación es inválido.')
+      }
+      ids.add(entry.documentId)
+    }
+  }
   if (state.settings.agendaReward!==undefined) validateAgendaRewardConfig(state.settings.agendaReward)
   if (state.agendaRewardNotices!==undefined) {
     if (!Array.isArray(state.agendaRewardNotices)) throw new Error('El historial de recompensas es inválido.')

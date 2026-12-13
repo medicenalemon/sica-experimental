@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { money } from '@/domain/constants'
 
-export type Celebration = {kind:'customer'|'invoice'} | {kind:'collection';amount:number;points:number}
+export type Celebration = {kind:'customer'} | {kind:'invoice';earned?:number} | {kind:'collection';amount:number;points?:number;earned?:number}
 
 export default function OperationCelebration({celebration}:{celebration:Celebration}) {
  const [visible,setVisible]=useState(true)
@@ -16,6 +16,7 @@ export default function OperationCelebration({celebration}:{celebration:Celebrat
  return <div className="operation-celebration operation-celebration-centered" role="status">
   <div className="operation-celebration-art" aria-hidden="true">{customer?'🎉 🥳 🎊':'🎆 🎇 🎆'}</div>
   <strong>{message}</strong>
-  {celebration.kind==='collection'&&<span>Puntos acumulados: {celebration.points}</span>}
+  {celebration.kind!=='customer'&&Boolean(celebration.earned)&&<span>{celebration.kind==='invoice'?'Muy bien, has ganado':'Has ganado'} {celebration.earned} puntos</span>}
+  {celebration.kind==='collection'&&celebration.points!==undefined&&<span>Puntos acumulados: {celebration.points}</span>}
  </div>
 }

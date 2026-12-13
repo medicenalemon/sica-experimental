@@ -141,6 +141,7 @@ export interface Settings {accountingCloseId?:string;
 }
 export interface State {
   agendaRewardNotices?:import('./agenda').AgendaRewardNotice[];
+  operationRewards?:import('./agenda').OperationReward[];
   retiredDocumentSequences?:Record<string,number>;
   recycleBin?:import('./recycle-bin').RecycleEntry[];
   recycleBinNeedsCleanup?:true;
