@@ -97,6 +97,7 @@ test('commercial routes send PDFs and customer statements to stored contacts and
   const emails=calls.filter(call=>call.origin==='https://api.resend.com')
   assert.equal(emails.length,1)
   assert.deepEqual(emails[0].body.to,[client.email])
+  assert.equal(emails[0].body.attachments[0].filename,`Cuenta_Corriente_${client.name.replace(/\s+/g,'_')}.xlsx`)
   const attachment=Buffer.from(emails[0].body.attachments[0].content,'base64')
   const workbook=await readXlsx(new File([attachment],'sica.xlsx'))
   assert.equal(workbook.rows[0].Comprobante,invoice.number)
@@ -137,6 +138,34 @@ test('commercial routes send PDFs and customer statements to stored contacts and
   const invoiceMessage=calls.find(call=>call.body?.template?.name==='comprobante_sica').body
   assert.equal(invoiceMessage.to,'5493811234567')
   assert.deepEqual(invoiceMessage.template.components,[{type:'header',parameters:[{type:'document',document:{id:'pdf-media-id',filename:pdfEmail.filename}}]}])
+  const notesUser={id:crypto.randomUUID(),name:'Operadora notas',username:'notas',role:'Personalizado',active:true,permissions:'seleccion,/clientes/notas'}
+  const createUser=await call('commands',{revision:app.repository.read().revision,requestId:crypto.randomUUID(),
+   command:{type:'users.save',item:notesUser,password}})
+  assert.equal(createUser.status,200)
+  const notesLogin=await (await call('login',{username:notesUser.username,password},{})).json()
+  const notesAuth={Authorization:'Bearer '+notesLogin.token,'X-SICA-CSRF':notesLogin.csrf}
+  assert.equal(notesLogin.state.parties.find(party=>party.id===client.id).email,client.email)
+  assert.equal((await call('statement-delivery',{...pdfInput,requestId:crypto.randomUUID()},notesAuth)).status,403)
+  for(const [kind,title] of [['credito','Nota de crédito'],['debito','Nota de débito']]){
+   const noteWrite={...write,revision:app.repository.read().revision,requestId:crypto.randomUUID(),
+    command:{type:'document.create',document:{...invoice,kind,sourceId:sale.id}}}
+   const noteResponse=await call('commands',noteWrite)
+   assert.equal(noteResponse.status,200,await noteResponse.clone().text())
+   const {documentId}=await noteResponse.json()
+   const {state:notesState}=await (await call('state',undefined,notesAuth)).json()
+   assert.deepEqual(notesState.notePrintReferences[sale.id],{number:sale.number,date:sale.date})
+   assert.ok(!notesState.documents.some(document=>document.id===sale.id))
+   const noteInput={...pdfInput,requestId:crypto.randomUUID(),source:{invoiceId:documentId,version:'internal'}}
+   for(const channel of ['email','whatsapp']){
+    assert.equal((await (await call('statement-delivery',{...noteInput,channel},notesAuth)).json()).status,'accepted')
+   }
+   const email=calls.filter(call=>call.origin==='https://api.resend.com').at(-1).body
+   const noteMedia=calls.filter(call=>call.pathname.endsWith('/media')).at(-1).body.get('file')
+   assert.ok(email.subject.startsWith(title))
+   assert.equal(noteMedia.type,'application/pdf')
+   assert.equal(noteMedia.name,email.attachments[0].filename)
+   assert.equal(Buffer.from(email.attachments[0].content,'base64').subarray(0,5).toString(),'%PDF-')
+  }
   assert.equal((await call('marketplace/sync',{})).status,202)
   await Promise.all(tasks.splice(0))
   const status=await (await call('marketplace')).json()

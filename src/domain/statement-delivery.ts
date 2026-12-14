@@ -1,5 +1,5 @@
 import { partyBalance } from './engine'
-import type {State} from './types'
+import type {Document,State} from './types'
 
 export const bulkAccountsPath='/reportes/cuentas-corrientes-masivas'
 export type StatementChannel='email'|'whatsapp'
@@ -8,8 +8,17 @@ export type StatementDeliveryResult={channel:StatementChannel;status:'accepted'|
 export type InvoiceDeliveryVersion='internal'|'fiscal'
 export type StatementDeliveryInput={requestId:string;partyId:string;branch:string;channel:StatementChannel;source:{sellerId:string}|{documentId:string}|{invoiceId:string;version:InvoiceDeliveryVersion}}
 
-export function invoiceDeliveryMessage(number:string,company:string,version:InvoiceDeliveryVersion) {
- const subject=version==='fiscal'?`Factura ${number}`:`Copia interna ${number} · Sin validez fiscal`
+export const customerDocumentTitles={factura:'Factura',credito:'Nota de crédito',debito:'Nota de débito'} as const
+
+export function customerDocumentPath(document:Pick<Document,'side'|'kind'>) {
+ if(document.side!=='cliente')return undefined
+ if(document.kind==='factura')return '/clientes/ventas'
+ if(document.kind==='credito'||document.kind==='debito')return '/clientes/notas'
+}
+
+export function invoiceDeliveryMessage(number:string,company:string,version:InvoiceDeliveryVersion,kind:Document['kind']='factura') {
+ const title=customerDocumentTitles[kind as keyof typeof customerDocumentTitles]??'Comprobante'
+ const subject=version==='fiscal'?`${title} ${number}`:kind==='factura'?`Copia interna ${number} · Sin validez fiscal`:`${title} ${number} · Copia interna sin validez fiscal`
  return {subject,body:`Hola. Adjuntamos el PDF de ${subject} de ${company}.`}
 }
 

@@ -10,7 +10,7 @@ import { Link } from 'react-router-dom'
 import {inventoryCostDate} from '@/domain/inventory-dates'
 import {revenueTaxWork} from '@/domain/revenue-accruals'
 import type { Side } from '@/domain/types'
-import { accountStatement } from '@/domain/account-statements'
+import { accountStatement, accountStatementFilename } from '@/domain/account-statements'
 import { canAccess } from '@/domain/permissions'
 import { useStore } from '@/state/context'
 import {documentSign, isCommercialDocument} from '@/domain/engine'
@@ -21,12 +21,13 @@ export function CurrentAccount({side}:{side:Side}) {
  const {data,branch}=useStore()
  const [partyId,setPartyId]=useState(new URLSearchParams(window.location.search).get('party')||'')
  const [from,setFrom]=useState(''),[to,setTo]=useState(new URLSearchParams(window.location.search).get('to')||'')
+ const party=data.parties.find(item=>item.id===partyId&&item.side===side)
  const {entries,balance:total}=accountStatement(data,side,partyId,branch,to)
  const rows=entries.filter(({document})=>!from||document.date>=from).map(({document:d,charge,payment,balance,applications})=>({
   ...d,client:data.parties.find(p=>p.id===d.partyId)?.name,dateLabel:dateLabel(d.date),net:money(d.net),vat:money(d.vat),
   charge:charge?money(charge):'—',payment:payment?money(payment):'—',balance:money(balance),applications,
  }))
- return <Page title={`Cuenta corriente de ${side==='cliente'?'clientes':'proveedores'}`} subtitle="Cargos, cancelaciones parciales, anticipos y saldos. Los filtros de fecha conservan el saldo acumulado anterior."><Panel><div className="form-grid three"><Field label="Contraparte"><select value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Todas</option>{data.parties.filter(p=>p.side===side).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><Field label="Desde"><DateInput value={from} onChange={e=>setFrom(e.target.value)}/></Field><Field label="Hasta"><DateInput value={to} onChange={e=>setTo(e.target.value)}/></Field></div></Panel><div className="metrics-grid"><Metric label="Saldo total de la selección" value={money(total)} detail="Positivo: pendiente. Negativo: anticipo o saldo a favor."/><Metric label="Movimientos en el período" value={rows.length}/></div><DataTable title={`Cuenta corriente ${side}`} rows={rows} columns={[{key:'dateLabel',label:'Fecha'},{key:'number',label:'Comprobante'},{key:'client',label:'Contraparte'},{key:'net',label:'Neto'},{key:'vat',label:'IVA'},{key:'charge',label:'Cargo'},{key:'payment',label:'Cancelación'},{key:'balance',label:'Saldo acumulado'},{key:'applications',label:'Aplicación'},{key:'observations',label:'Observaciones'}]}/></Page>
+ return <Page title={`Cuenta corriente de ${side==='cliente'?'clientes':'proveedores'}`} subtitle="Cargos, cancelaciones parciales, anticipos y saldos. Los filtros de fecha conservan el saldo acumulado anterior."><Panel><div className="form-grid three"><Field label="Contraparte"><select value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Todas</option>{data.parties.filter(p=>p.side===side).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><Field label="Desde"><DateInput value={from} onChange={e=>setFrom(e.target.value)}/></Field><Field label="Hasta"><DateInput value={to} onChange={e=>setTo(e.target.value)}/></Field></div></Panel><div className="metrics-grid"><Metric label="Saldo total de la selección" value={money(total)} detail="Positivo: pendiente. Negativo: anticipo o saldo a favor."/><Metric label="Movimientos en el período" value={rows.length}/></div><DataTable title={`Cuenta corriente ${side}`} exportFilename={party&&accountStatementFilename(party.name)} rows={rows} columns={[{key:'dateLabel',label:'Fecha'},{key:'number',label:'Comprobante'},{key:'client',label:'Contraparte'},{key:'net',label:'Neto'},{key:'vat',label:'IVA'},{key:'charge',label:'Cargo'},{key:'payment',label:'Cancelación'},{key:'balance',label:'Saldo acumulado'},{key:'applications',label:'Aplicación'},{key:'observations',label:'Observaciones'}]}/></Page>
 }
 export default function ReportsPage({type='overview'}:{type?:string}) {
  const {data,branch,session}=useStore()

@@ -22,7 +22,7 @@ export default function InvoiceSendActions({document,version,file,reference=docu
  const [results,setResults]=useState<Partial<Record<StatementChannel,'accepted'|'uncertain'>>>({})
  if(!party||!file||!available.length||!delivery)return null
 
- const {subject,body}=invoiceDeliveryMessage(reference,data.settings.name,version)
+ const {subject,body}=invoiceDeliveryMessage(reference,data.settings.name,version,document.kind)
  const drafts=contactDraftLinks(party,subject,body)
  async function send(channel:StatementChannel){
   if(inFlight.current||results[channel])return

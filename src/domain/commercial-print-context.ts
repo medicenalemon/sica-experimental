@@ -1,4 +1,5 @@
 import type { Document, State, TaxPerson } from './types'
+import { customerDocumentPath } from './statement-delivery'
 
 export interface CommercialPrintContext {
  company: TaxPerson
@@ -25,7 +26,7 @@ export function commercialPrintContext(state: State, document: Document): Commer
   company: {name:company.name, cuit:company.cuit},
   party: party && {name:party.name, cuit:party.cuit},
   lineSkus: document.lines.map(line => skus.get(line.productId) ?? ''),
-  ...(document.side === 'cliente' && document.kind === 'factura' ? {invoiceDetails:{
+  ...(customerDocumentPath(document) ? {invoiceDetails:{
    companyAddress:String(branch?.address || state.settings.address || ''),
    companyIva:state.settings.iva,
    iibbRegistration:state.settings.iibbRegistration || '',

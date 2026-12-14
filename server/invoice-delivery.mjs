@@ -19,5 +19,5 @@ export async function invoiceAttachment(repository,state,document,version){
  }else{
   pdf=await commercialPdfFile(state,document,await loadInvoiceFonts())
  }
- return {filename:pdf.name,bytes:new Uint8Array(await pdf.blob.arrayBuffer()),mime:'application/pdf',...invoiceDeliveryMessage(number,state.settings.name,version)}
+ return {filename:pdf.name,bytes:new Uint8Array(await pdf.blob.arrayBuffer()),mime:'application/pdf',...invoiceDeliveryMessage(number,state.settings.name,version,document.kind)}
 }

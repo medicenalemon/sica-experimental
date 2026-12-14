@@ -6,6 +6,7 @@ import { Field, Modal } from '@/components/gestion/UI'
 import { fiscalRecordLabel } from '@/domain/fiscal'
 import type { RecycleDocumentPreview } from '@/domain/recycle-bin'
 import type { Document, State } from '@/domain/types'
+import { customerDocumentPath } from '@/domain/statement-delivery'
 import { canAccess } from '@/domain/permissions'
 import { useStore } from '@/state/context'
 import ApprovedFiscalPdf from './ApprovedFiscalPdf'
@@ -13,7 +14,8 @@ import ApprovedFiscalPdf from './ApprovedFiscalPdf'
 export default function CommercialDocumentPreview({document,state,onClose,recycled}:{document:Document;state:State;onClose:()=>void;recycled?:RecycleDocumentPreview}) {
  const {session}=useStore()
  const receipt=document.kind==='cobro'||document.kind==='pago'
- const canSend=!recycled&&document.kind==='factura'&&document.side==='cliente'&&canAccess(session,'/clientes/ventas')
+ const deliveryPath=customerDocumentPath(document)
+ const canSend=!recycled&&Boolean(deliveryPath&&canAccess(session,deliveryPath))
  const records=(document.fiscalHistory??(document.fiscal?[document.fiscal]:[]))
   .filter(record=>record.state==='aprobado')
   .sort((a,b)=>Number(b.environment==='produccion')-Number(a.environment==='produccion'))

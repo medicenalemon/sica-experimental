@@ -26,7 +26,7 @@ import { agendaPointsFor, participatesInRewards } from '@/domain/agenda'
 import OperationCelebration from '@/components/gestion/OperationCelebration'
 import RegisteredInvoice from '@/components/gestion/RegisteredInvoice'
 
-type SavedOperation={kind:'invoice';documentId:string;earned?:number}|{kind:'collection';amount:number;points?:number;earned?:number}
+type SavedOperation={kind:'note';documentId:string}|{kind:'invoice';documentId:string;earned?:number}|{kind:'collection';amount:number;points?:number;earned?:number}
 const labels:Record<Kind,string>={factura:'Factura',credito:'Nota de crédito',debito:'Nota de débito',cobro:'Recibo de cobro',pago:'Orden de pago',pedido:'Nota de pedido',remito:'Remito','orden-compra':'Orden de compra',saldo:'Saldo inicial'}
 export default function DocumentsPage({side,kind,form=false,notes=false}:{side:Side;kind:Kind;form?:boolean;notes?:boolean}) {
  const {data,branch,session,mode}=useStore(),[params]=useSearchParams()
@@ -34,12 +34,13 @@ export default function DocumentsPage({side,kind,form=false,notes=false}:{side:S
  const [saved,setSaved]=useState<{key:string;operation:SavedOperation}|null>(null)
  useEffect(()=>{
   const operation=location.state?.savedOperation as SavedOperation|undefined
-  if(!form&&side==='cliente'&&((kind==='factura'&&operation?.kind==='invoice')||(kind==='cobro'&&operation?.kind==='collection'))){
+  if(!form&&side==='cliente'&&((kind==='factura'&&operation?.kind==='invoice')||(kind==='cobro'&&operation?.kind==='collection')||(notes&&operation?.kind==='note'))){
    setSaved({key:location.key,operation})
    void navigate({pathname:location.pathname,search:location.search},{replace:true,state:null})
   }
- },[form,kind,side,location.key,location.pathname,location.search,location.state,navigate])
- const registeredId=saved?.operation.kind==='invoice'?saved.operation.documentId:undefined
+ },[form,kind,notes,side,location.key,location.pathname,location.search,location.state,navigate])
+ const savedOperation=saved?.operation
+ const registeredId=savedOperation&&(savedOperation.kind==='invoice'||savedOperation.kind==='note')?savedOperation.documentId:undefined
  const registeredInvoice=registeredId&&data.documents.find(document=>document.id===registeredId)
  const [fiscalDocument,setFiscalDocument]=useState(''),[supplierDocument,setSupplierDocument]=useState('')
  const [detail,setDetail]=useState<Document|null>(null)
@@ -49,8 +50,8 @@ export default function DocumentsPage({side,kind,form=false,notes=false}:{side:S
  if(form)return <DocumentForm key={`${side}-${kind}-${params.get('source')}`} side={side} kind={kind} listPath={listPath}/>
  const rows=data.documents.filter(d=>d.side===side&&(notes?['credito','debito'].includes(d.kind):d.kind===kind)&&(branch==='all'||d.branchId===branch))
  return <Page title={notes?'Notas de crédito y débito':({factura:side==='cliente'?'Facturas de venta':'Facturas de compra',credito:'Notas de crédito',debito:'Notas de débito',cobro:'Recibos de cobro',pago:'Órdenes de pago',pedido:'Notas de pedido',remito:side==='cliente'?'Remitos de venta':'Remitos de compra','orden-compra':'Órdenes de compra',saldo:'Saldos iniciales'} as Record<Kind,string>)[kind]} subtitle="Operaciones de gestión interna vinculadas a cuentas corrientes, tesorería y contabilidad." actions={notes?<><Link className="button" to={`${listPath}/credito`}><Plus size={16}/>Nota de crédito</Link><Link className="button secondary" to={`${listPath}/debito`}>Nota de débito</Link></>:<Link className="button" to={formPath}><Plus size={16}/>{labels[kind]}</Link>}>
-  {saved&&side==='cliente'&&((kind==='factura'&&saved.operation.kind==='invoice')||(kind==='cobro'&&saved.operation.kind==='collection'))&&<OperationCelebration key={saved.key} celebration={saved.operation}/>}
-  {registeredInvoice&&side==='cliente'&&kind==='factura'&&<RegisteredInvoice key={registeredInvoice.id} document={registeredInvoice} state={data}/>}
+  {saved&&savedOperation&&savedOperation.kind!=='note'&&<OperationCelebration key={saved.key} celebration={savedOperation}/>}
+  {registeredInvoice&&side==='cliente'&&(kind==='factura'||notes)&&<RegisteredInvoice key={registeredInvoice.id} document={registeredInvoice} state={data}/>}
   {kind==='factura'&&side==='cliente'&&<Hint>Los comprobantes nuevos se registran con una referencia interna. Revisá su autorización y ambiente desde ARCA; los resultados de prueba no tienen validez fiscal.</Hint>}
   {side==='proveedor'&&['factura','credito','debito'].includes(kind)&&<Hint>Registrá el original del proveedor desde «Identificar original». SICA conserva su referencia interna; no emite ni autoriza ese documento por el proveedor.</Hint>}
   {side==='proveedor'&&kind==='factura'&&canAccess(session,'/contabilidad/servicios-devengados')&&data.serviceAccruals?.some(a=>rows.some(d=>d.sourceId===a.sourceId)&&serviceAccrualActive(data,a.id)&&!data.serviceSettlements?.some(s=>s.accrualId===a.id))&&<Hint>Hay facturas de servicios con estimaciones pendientes. Revisá la <Link to="/contabilidad/servicios-devengados">conciliación de servicios</Link> para evitar duplicar gasto y pasivo.</Hint>}
@@ -139,6 +140,7 @@ function DocumentForm({side,kind,listPath}:{side:Side;kind:Kind;listPath:string}
     if(statementParty)void downloadAccountStatement(snapshot,statementParty).catch(()=>notify('Error: la operación se guardó, pero el estado de cuenta no se pudo descargar.'))
    }
   }
+  if(side==='cliente'&&(kind==='credito'||kind==='debito')&&documentId)savedOperation={kind:'note',documentId}
   navigate(listPath,{state:{savedOperation}})
  }
  function addPayment() {setPayments(p=>[...p,{method:'Efectivo',amount:0,treasuryId:data.masters.treasury.find(t=>t.branchId===branchId)?.id||'',reference:''}])}

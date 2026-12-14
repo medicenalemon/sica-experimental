@@ -22,12 +22,12 @@ export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord,t
   banner,code:record.type,
   issuer:`${issuer.name}\nCUIT: ${request.issuer} | ${issuer.iva}\nDomicilio: ${issuer.address||'No informado en la solicitud'}\nIngresos Brutos: ${issuer.iibbRegistration||'No informado en la solicitud original'}\nINICIO DE ACTIVIDADES: ${issuer.activityStart||'No informado en la solicitud original'}`,
   receiver:`${receiver.name}\nCUIT: ${d.DocNro} | ${receiver.iva}${receiver.iva==='Consumidor Final'?' | A CONSUMIDOR FINAL':''}\nDomicilio: ${receiver.address||'No informado en la solicitud'}`,
-  saleTerms,lines:model.lines,totals,total:d.ImpTotal,fiscal:{request,record,model,example}},model.title==='Factura'?template:undefined)
+  saleTerms,lines:model.lines,totals,total:d.ImpTotal,fiscal:{request,record,model,example}},template)
  doc.setProperties({title:`${example?'EJEMPLO':production?(simulation?'SIMULACION-PRODUCCION':'ORIGINAL'):'HOMOLOGACION'} ${model.title} ${request.letter} ${model.number}`,subject:production&&!simulation&&!example?'Comprobante electrónico con CAE conservado':'Prueba sin validez fiscal',author:'SICA'})
  return {doc,model}
 }
 
-export async function buildInternalInvoicePdf(document:Document,context:CommercialPrintContext,template?:InvoiceTemplate,fonts?:ReceiptFonts) {
+export async function buildInternalInvoicePdf(document:Document,context:CommercialPrintContext,template?:InvoiceTemplate,fonts?:ReceiptFonts,note={associated:'',applications:[] as string[]}) {
  const {company,party,lineSkus,invoiceDetails}=context
  const {letter,number,date,net,vat,perceptions,total}=document
  const issuer=[company.name,[company.cuit&&`CUIT: ${company.cuit}`,invoiceDetails?.companyIva].filter(Boolean).join(' | '),
@@ -37,11 +37,12 @@ export async function buildInternalInvoicePdf(document:Document,context:Commerci
   invoiceDetails?.partyAddress&&`Domicilio: ${invoiceDetails.partyAddress}`].filter(Boolean).join('\n')
  const pending=document.fiscalStatus==='pendiente'&&document.fiscal?.state!=='aprobado'&&!document.fiscalHistory?.some(record=>record.state==='aprobado')
  const totals:InvoiceLayout['totals']=letter==='B'?[['Subtotal (IVA incluido)',total-perceptions],['IVA contenido',vat],['Percepciones',perceptions]]:[['Neto',net],['IVA',vat],['Percepciones',perceptions]]
- const doc=await renderInvoice({title:'Factura',letter,number,emission:dateLabel(date),banner:'COPIA INTERNA - SIN VALIDEZ FISCAL',issuer,receiver,
+ const title=document.kind==='credito'?'Nota de crédito':document.kind==='debito'?'Nota de débito':'Factura'
+ const doc=await renderInvoice({title,letter,number,emission:dateLabel(date),banner:'COPIA INTERNA - SIN VALIDEZ FISCAL',issuer,receiver,
   saleTerms:invoiceDetails?.saleTerms,lines:document.lines.map((line,index)=>({...line,
    description:[lineSkus[index],line.description].filter(Boolean).join(' / '),total:lineTotals(line,letter).total})),totals,total,
-  internal:{pending,identityRecorded:!!document.taxIdentity,payments:document.payments.map(payment=>[payment.method,`${amount(payment.amount)} ARS`,payment.reference].filter(Boolean).join(' | ')),observations:document.observations}},template,fonts)
- doc.setProperties({title:`Factura ${number} - copia interna`,author:'SICA'})
+  internal:{pending,identityRecorded:!!document.taxIdentity,payments:document.payments.map(payment=>[payment.method,`${amount(payment.amount)} ARS`,payment.reference].filter(Boolean).join(' | ')),observations:document.observations,note}},template,fonts)
+ doc.setProperties({title:`${title} ${number} - copia interna`,author:'SICA'})
  return doc
 }
 
@@ -59,7 +60,7 @@ interface InvoiceLayout {
  totals: [string,number][]
  total: number
  fiscal?: {request:FiscalRequest;record:FiscalRecord;model:ReturnType<typeof fiscalPrintModel>;example:boolean}
- internal?: {pending:boolean;identityRecorded:boolean;payments:string[];observations:string}
+ internal?: {pending:boolean;identityRecorded:boolean;payments:string[];observations:string;note:{associated:string;applications:string[]}}
 }
 
 async function renderInvoice(invoice:InvoiceLayout,template?:InvoiceTemplate,fonts?:ReceiptFonts) {
@@ -191,6 +192,12 @@ async function renderInvoice(invoice:InvoiceLayout,template?:InvoiceTemplate,fon
   text(internal.pending?'Pendiente de autorización ARCA.':'Copia interna sin CAE.',62,y+13,136,10,true)
   y+=49
   if(internal.identityRecorded)paragraph('Identidad impositiva conservada al registrar.')
+  if(internal.note.associated)paragraph(`Comprobante asociado: ${internal.note.associated}`)
+  if(internal.note.applications.length){
+   if(y+11>268)newPage()
+   doc.setTextColor(accent);text('APLICACIONES AL REGISTRAR',margin,y,width,9,true);doc.setTextColor(ink);y+=5
+   for(const application of internal.note.applications)paragraph(application)
+  }
   if(internal.payments.length){
    if(y+11>268)newPage()
    doc.setTextColor(accent);text('MEDIOS REGISTRADOS',margin,y,width,9,true);doc.setTextColor(ink);y+=5

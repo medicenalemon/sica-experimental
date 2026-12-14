@@ -8,14 +8,14 @@ import {assetInflationSources} from '../.server/domain/asset-inflation.js'
 import { canAccess } from '../.server/domain/permissions.js'
 import { modules } from '../.server/domain/modules.js'
 import {documentPath} from '../.server/domain/commands.js'
-import {canManageAgendaTask,participatesInRewards} from '../.server/domain/agenda.js'
-import {expiredRecycleEntriesForUser,publicRecycleEntries} from '../.server/domain/recycle-bin.js'
+import {agendaPath,agendaRewardsPath,taskRoulettePath,canManageAgendaTask,participatesInRewards} from '../.server/domain/agenda.js'
+import {expiredRecycleEntriesForUser,publicRecycleEntries,recycleBinPath} from '../.server/domain/recycle-bin.js'
 import {payrollReceiptPath} from '../.server/domain/payroll-receipts.js'
 
 export function projectState({revision,state},actor,{auditRecords=()=>[],decorate=()=>{}}={}){const allowed=path=>canAccess(actor,path),admin=actor.role==='Administrador General'
   const now=Date.now()
   delete state.recycleBinNeedsCleanup
-  if(expiredRecycleEntriesForUser(state,actor,now))state.recycleBinNeedsCleanup=true
+  if(allowed(recycleBinPath)&&expiredRecycleEntriesForUser(state,actor,now))state.recycleBinNeedsCleanup=true
   if(state.recycleBin)state.recycleBin=publicRecycleEntries(state,actor,now)
   delete state.retiredDocumentSequences
   state.masters.agenda=state.masters.agenda.filter(task=>canManageAgendaTask(task,actor))
@@ -35,10 +35,18 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
   if(!cardReadable)state.cardDisputes=[]
   const bulkAccountsReadable=allowed('/reportes/cuentas-corrientes-masivas')
   const readableDocuments=state.documents.filter(d=>(bulkAccountsReadable&&d.side==='cliente'&&['factura','debito','credito','cobro','saldo'].includes(d.kind))||allowed(documentPath(d))||allowed('/'+(d.side==='cliente'?'clientes':'proveedores')+'/cuenta-corriente')||allowed('/reportes/'+(d.side==='cliente'?'ventas':'compras'))||allowed('/reportes/impositivos')||allowed('/finanzas/impuestos')||vatLedgerReadable||salesLedgerReadable||allowed('/reportes/cuentas-corrientes')||allowed('/finanzas/cuentas')||(allowed(d.side==='cliente'?'/clientes/cobros':'/proveedores/pagos')&&['factura','debito','credito','saldo'].includes(d.kind))||(allowed('/finanzas/liquidaciones-tarjetas')&&d.kind==='cobro'))
-  const needed=new Set(['branches','users','notes','agenda'])
+  delete state.notePrintReferences
+  if(allowed('/clientes/notas')&&!allowed('/clientes/ventas')){
+   const ids=new Set(readableDocuments.filter(d=>d.side==='cliente'&&['credito','debito'].includes(d.kind))
+    .flatMap(d=>[d.sourceId,...d.allocations.map(a=>a.documentId)]).filter(Boolean))
+   state.notePrintReferences=Object.fromEntries(state.documents.filter(d=>ids.has(d.id)).map(({id,number,date})=>[id,{number,date}]))
+  }
+  const needed=new Set(['branches','users'])
+  if(allowed('/herramientas/notas'))needed.add('notes')
+  if([agendaPath,agendaRewardsPath,taskRoulettePath].some(allowed))needed.add('agenda')
   for(const spec of modules)if(allowed(spec.path)){needed.add(spec.key);for(const f of spec.fields)if(f.source)needed.add(f.source)}
   const sides=new Set(readableDocuments.map(d=>d.side))
-  for(const side of ['cliente','proveedor']){const base=side==='cliente'?'/clientes':'/proveedores';if(['alta','ventas','compras','pedidos','ordenes','remitos','notas','cobros','pagos','cuenta-corriente'].some(p=>allowed(base+'/'+p)))sides.add(side)}
+  for(const side of ['cliente','proveedor']){const base=side==='cliente'?'/clientes':'/proveedores';if(allowed(base)||['alta','ventas','compras','pedidos','ordenes','remitos','notas','cobros','pagos','cuenta-corriente'].some(p=>allowed(base+'/'+p)))sides.add(side)}
   if(bulkAccountsReadable){sides.add('cliente');sides.add('proveedor')}
   const commercial=sides.size>0
   const returnsReadable=allowed('/stock/devoluciones');if(returnsReadable){sides.add('cliente');sides.add('proveedor')}
@@ -63,7 +71,7 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
    const base=p.side==='cliente'?'/clientes':'/proveedores'
    if(allowed(base+'/alta')||allowed(base+'/cuenta-corriente')||allowed('/reportes/'+(p.side==='cliente'?'ventas':'compras')))return p
    // These fields are inputs for authorized orders/remits; private notes and balances are omitted.
-   return Object.fromEntries(['id','side','code','name','cuit','iva','address','province','priceList','discount','archived',...(receipts?['seller','commission']:[]),...(bulkAccountsReadable&&p.side==='cliente'?['seller','phone','email']:[])].filter(k=>k in p).map(k=>[k,p[k]]))
+   return Object.fromEntries(['id','side','code','name','cuit','iva','address','province','priceList','discount','archived',...(receipts?['seller','commission']:[]),...(bulkAccountsReadable&&p.side==='cliente'?['seller']:[]),...(p.side==='cliente'&&(bulkAccountsReadable||allowed('/clientes/ventas')||allowed('/clientes/notas'))?['phone','email','paymentTerms']:[])].filter(k=>k in p).map(k=>[k,p[k]]))
   })
   if(!needed.has('products')&&!commercial&&!allowed('/productos/articulos')&&!allowed('/productos/servicios')&&!stockReadable)state.products=[]
   const documentIds=new Set(readableDocuments.map(d=>d.id)),returnCreditIds=new Set((state.stockReturns||[]).map(r=>r.noteId)),returnDocuments=returnsReadable?state.documents.filter(d=>d.kind==='remito'||['factura','credito'].includes(d.kind)).map(d=>documentIds.has(d.id)?d:({...d,fiscal:undefined,lines:d.lines.map(l=>({...l,price:0,discount:0})),payments:[],allocations:[],net:0,vat:0,total:0,perceptions:0,perceptionEvidence:undefined,observations:'',responsible:''})):[]

@@ -15,7 +15,10 @@ import { validateState } from '@/domain/validation'
 import type {CompanyChoice} from './context'
 import { Context } from './context'
 
-const STORAGE='sica.data.v1',SESSION='sica.session.v1'
+import {advanceLocalSetup,createLocalCompany} from '@/domain/local-company'
+import type {LocalCompanyRegistration,LocalSetupChange} from '@/domain/local-company'
+import {listLocalCompanies,localDataKey,readLocalSession,readLocalState,savedLocalCompany,saveLocalCompanySelection,writeLocalSession} from './local-companies'
+
 const COMPANY='sica.company.v1'
 const remoteBase=String(import.meta.env.VITE_SICA_API_URL||'').replace(/\/$/,'')
 const edgeRegion=String(import.meta.env.VITE_SICA_EDGE_REGION||'')
@@ -29,20 +32,17 @@ function savedCompany(){try{return sessionStorage.getItem(COMPANY)||''}catch{ret
 const mode=import.meta.env.VITE_SICA_MODE==='local'?'local':'server'
 interface Snapshot {company:CompanyChoice;state:State;revision:number;session:Session;csrf:string;signedOut?:boolean;documentId?:string}
 class NetworkError extends Error {status:number;constructor(status:number,message:string){super(message);this.status=status}}
-function readState():{data:State;error:string} {
- try{const raw=localStorage.getItem(STORAGE);if(!raw)return {data:initialState(),error:''};const data=JSON.parse(raw);validateState(data);return {data,error:''}}
- catch{return {data:initialState(),error:'No se pudo leer la base local. Se bloquearon los cambios para preservar los datos existentes. Exportá la copia de recuperación desde Configuración.'}}
-}
-function readSession():Session|null {try{return JSON.parse(sessionStorage.getItem(SESSION)||localStorage.getItem(SESSION)||'null')}catch{return null}}
 export function StoreProvider({children}:{children:ReactNode}) {
- const [initial]=useState(()=>mode==='local'?readState():{data:initialState(),error:''})
- const [data,setData]=useState(initial.data),[error,setError]=useState(initial.error),[storedSession,setSession]=useState<Session|null>(()=>mode==='local'?readSession():null),[remoteSession,setRemote]=useState<Session|null>(null),[branch,setBranch]=useState('all'),[notice,notify]=useState(''),[ready,setReady]=useState(mode==='local'),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0)
- const [companies,setCompanies]=useState<CompanyChoice[]>([]),[companyId,setCompany]=useState(savedCompany)
+ const [companyId,setCompany]=useState(mode==='local'?savedLocalCompany:savedCompany)
+ const [companies,setCompanies]=useState<CompanyChoice[]>(()=>mode==='local'?listLocalCompanies():[])
+ const [initial]=useState(()=>mode==='local'?readLocalState(companyId):{data:initialState(),error:''})
+ const [data,setData]=useState(initial.data),[error,setError]=useState(initial.error),[storedSession,setSession]=useState<Session|null>(()=>mode==='local'?readLocalSession(companyId):null),[remoteSession,setRemote]=useState<Session|null>(null),[branch,setBranch]=useState('all'),[notice,notify]=useState(''),[ready,setReady]=useState(mode==='local'),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0)
  const companyRef=useRef(companyId)
  const epoch=useRef(0)
  const dataRef=useRef(data),revisionRef=useRef(0),csrfRef=useRef(''),pending=useRef(false),remoteRef=useRef<Session|null>(null)
  const currentUser=data.masters.users.find(u=>u.id===storedSession?.userId&&u.active)
  const session=mode==='server'?remoteSession:currentUser&&storedSession?{userId:currentUser.id,name:String(currentUser.name),role:currentUser.role as Session['role'],permissions:String(currentUser.permissions||'').split(',').map(p=>p.trim()).filter(Boolean)}:null
+ const localOnboardingPending=mode==='local'&&Boolean(companyId&&data.settings.localRegistration&&!data.settings.onboarding)
  function accept(snapshot:Snapshot) {if(snapshot.company.id!==companyRef.current)throw new NetworkError(409,'La respuesta pertenece a otra empresa. Volvé a ingresar.');if(snapshot.revision<revisionRef.current)return;dataRef.current=snapshot.state;revisionRef.current=snapshot.revision;setData(snapshot.state);setRevision(snapshot.revision);csrfRef.current=snapshot.csrf;remoteRef.current=snapshot.signedOut?null:snapshot.session;setRemote(remoteRef.current);setError('')}
  async function api<T>(path:string,input?:unknown,retry=false,companyOverride?:string):Promise<T> {
   const serialized=input===undefined?undefined:JSON.stringify(input),target=companyOverride??companyRef.current,base=target?`/api/company/${encodeURIComponent(target)}`:'/api',csrf=csrfRef.current,token=remoteToken(target)
@@ -55,17 +55,44 @@ export function StoreProvider({children}:{children:ReactNode}) {
   throw new Error('No se pudo contactar al servidor.')
  }
  function selectCompany(id:string){
-  if(mode!=='server'||pending.current||remoteRef.current||!companies.some(c=>c.id===id))return false
-  changeCompany(id);return true
+  if(pending.current||session||!companies.some(c=>c.id===id))return false
+  if(mode==='local'){
+   saveLocalCompanySelection(id)
+   loadLocalCompany(id)
+  }else changeCompany(id)
+  return true
+ }
+ function loadLocalCompany(id:string){
+  const result=readLocalState(id)
+  companyRef.current=id
+  setCompany(id)
+  dataRef.current=result.data
+  setData(result.data)
+  setError(result.error)
+  setBranch('all')
+  setSession(null)
+  notify('')
  }
  function changeCompany(id:string){
   epoch.current++;companyRef.current=id;setCompany(id);try{sessionStorage.setItem(COMPANY,id)}catch{ /* The company can still be selected for this tab. */ }
   csrfRef.current='';remoteRef.current=null;setRemote(null);revisionRef.current=0;setRevision(0);setBranch('all');dataRef.current=initialState();setData(dataRef.current);setError('');notify('')
  }
- async function reload() {if(mode==='local'){const result=readState();dataRef.current=result.data;setData(result.data);setError(result.error);return}const generation=epoch.current;try{const snapshot=await api<Snapshot>('state');if(generation===epoch.current)accept(snapshot)}catch(e){if(generation!==epoch.current)return;if(e instanceof NetworkError&&e.status===401){setRemote(null);remoteRef.current=null;csrfRef.current=''}else setError('No se pudo actualizar la base del servidor. Los cambios requieren conexión.')}}
+ async function reload() {if(mode==='local'){const result=readLocalState(companyRef.current);dataRef.current=result.data;setData(result.data);setError(result.error);return}const generation=epoch.current;try{const snapshot=await api<Snapshot>('state');if(generation===epoch.current)accept(snapshot)}catch(e){if(generation!==epoch.current)return;if(e instanceof NetworkError&&e.status===401){setRemote(null);remoteRef.current=null;csrfRef.current=''}else setError('No se pudo actualizar la base del servidor. Los cambios requieren conexión.')}}
  useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>notify(''),6000);return()=>clearTimeout(timer)},[notice])
  useEffect(()=>{
-  if(mode==='local'){const sync=(event:StorageEvent)=>{if(event.key===STORAGE){const result=readState();if(!result.error){dataRef.current=result.data;setData(result.data)}}};window.addEventListener('storage',sync);return()=>window.removeEventListener('storage',sync)}
+  if(mode==='local'){
+   const sync=(event:StorageEvent)=>{
+    if(event.storageArea!==localStorage)return
+    setCompanies(listLocalCompanies())
+    if(event.key===localDataKey(companyRef.current)||event.key===null){
+     const result=readLocalState(companyRef.current)
+     if(!result.error){dataRef.current=result.data;setData(result.data)}
+     setError(result.error)
+    }
+   }
+   window.addEventListener('storage',sync)
+   return()=>window.removeEventListener('storage',sync)
+  }
   let active=true
   void (async()=>{
    const registry=await api<{defaultId:string;companies:CompanyChoice[]}>('companies',undefined,false,'')
@@ -82,7 +109,50 @@ export function StoreProvider({children}:{children:ReactNode}) {
   // Bootstrap is tied to the configured transport; request functions read refs.
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[])
- function commit(next:State){localStorage.setItem(STORAGE,JSON.stringify(next));dataRef.current=next;setData(next)}
+ function commit(next:State){
+  localStorage.setItem(localDataKey(companyRef.current),JSON.stringify(next))
+  if(dataRef.current.settings.name!==next.settings.name)setCompanies(listLocalCompanies())
+  dataRef.current=next
+  setData(next)
+ }
+ async function registerCompany(input:LocalCompanyRegistration){
+  if(mode!=='local'||session||pending.current)throw new Error('El registro está disponible desde el ingreso local.')
+  pending.current=true
+  setBusy(true)
+  try{
+   const state=await createLocalCompany(input)
+   validateState(state)
+   const id=uid(),user=state.masters.users[0]
+   localStorage.setItem(localDataKey(id),JSON.stringify(state))
+   try{
+    writeLocalSession(id,{userId:user.id,name:String(user.name),role:'Administrador General',permissions:[]})
+    saveLocalCompanySelection(id)
+   }catch(error){
+    localStorage.removeItem(localDataKey(id))
+    writeLocalSession(id,null)
+    throw error
+   }
+   loadLocalCompany(id)
+   setSession(readLocalSession(id))
+   setCompanies(listLocalCompanies())
+  }finally{
+   pending.current=false
+   setBusy(false)
+  }
+ }
+ function saveLocalSetup(change:LocalSetupChange){
+  try{
+   if(!localOnboardingPending||session?.role!=='Administrador General'||pending.current)throw new Error('El asistente requiere una sesión de Administrador General.')
+   if(error)throw new Error(error)
+   const latest=readLocalState(companyRef.current)
+   if(latest.error)throw new Error(latest.error)
+   advanceLocalSetup(latest.data,change)
+   validateState(latest.data)
+   commit(latest.data)
+   notify('')
+   return true
+  }catch(error){notify(`Error: ${error instanceof Error?error.message:'No se pudo guardar la configuración inicial.'}`);return false}
+ }
  async function transact(_path:string,_action:string,_detail:string,command:Command,onDocumentSaved?:(id:string)=>void) {
   if(pending.current){notify('Hay una operación en curso. Esperá a que termine.');return false}
   pending.current=true;setBusy(true)
@@ -90,27 +160,55 @@ export function StoreProvider({children}:{children:ReactNode}) {
    if(!ready||!session)throw new Error('Iniciá sesión para registrar operaciones.')
    if(mode==='server'){const snapshot=await api<Snapshot>('commands',{revision:revisionRef.current,requestId:uid(),command},true);accept(snapshot);if(snapshot.documentId)onDocumentSaved?.(snapshot.documentId);notify('Operación guardada en el servidor.');return true}
    if(error)throw new Error(error)
-   const latest=readState();if(latest.error)throw new Error(latest.error)
-   if(JSON.stringify(latest.data)!==JSON.stringify(dataRef.current)&&localStorage.getItem(STORAGE)){dataRef.current=latest.data;setData(latest.data);throw new Error('Los datos cambiaron en otra pestaña. Revisá y repetí la operación.')}
-   const original=JSON.stringify(dataRef.current),next=structuredClone(dataRef.current),meta=await executeCommand(next,session,command);if(localStorage.getItem(STORAGE)&&JSON.stringify(readState().data)!==original){await reload();throw new Error('Los datos cambiaron en otra pestaña. Revisá y repetí la operación.')}validateState(next);next.audit.push({id:uid(),at:new Date().toISOString(),user:session.name,action:meta.action,detail:meta.detail});commit(next);if(meta.documentId)onDocumentSaved?.(meta.documentId);notify(`${meta.action}: operación guardada.`);return true
+   if(localOnboardingPending&&command.type!=='users.save')throw new Error('Terminá la configuración inicial para registrar operaciones.')
+   const key=localDataKey(companyRef.current),original=localStorage.getItem(key)
+   const latest=readLocalState(companyRef.current)
+   if(latest.error)throw new Error(latest.error)
+   const concurrentChange='Los datos cambiaron en otra pestaña. Revisá y repetí la operación.'
+   if(original&&JSON.stringify(latest.data)!==JSON.stringify(dataRef.current)){
+    dataRef.current=latest.data
+    setData(latest.data)
+    throw new Error(concurrentChange)
+   }
+   const next=structuredClone(dataRef.current)
+   const meta=await executeCommand(next,session,command)
+   if(localStorage.getItem(key)!==original){await reload();throw new Error(concurrentChange)}
+   validateState(next)
+   next.audit.push({id:uid(),at:new Date().toISOString(),user:session.name,action:meta.action,detail:meta.detail})
+   commit(next)
+   if(meta.documentId)onDocumentSaved?.(meta.documentId)
+   notify(`${meta.action}: operación guardada.`)
+   return true
   }catch(e){if(e instanceof NetworkError&&[401,409].includes(e.status))await reload();notify(`Error: ${e instanceof Error?e.message:'No se pudo guardar.'}`);return false}
   finally{pending.current=false;setBusy(false)}
  }
  async function login(username:string,password:string,remember:boolean,terminalName='Navegador') {
   if(mode==='server'){if(pending.current)return false;pending.current=true;setBusy(true);const generation=++epoch.current;try{const snapshot=await api<Snapshot>('login',{username,password,remember,terminalName});if(generation!==epoch.current)return false;revisionRef.current=0;setBranch('all');accept(snapshot);setReady(true);return true}catch(e){if(e instanceof NetworkError&&e.status===401)return false;throw e}finally{pending.current=false;setBusy(false)}}
-  const user=dataRef.current.masters.users.find(u=>String(u.username).toLowerCase()===username.trim().toLowerCase()&&u.active);if(!user)return false
-  const matches=user.passwordHash&&user.salt?await derivePassword(password,String(user.salt),Number(user.passwordIterations||150000))===user.passwordHash:user.id==='admin'&&password==='admin123';if(!matches)return false
-  const next:Session={userId:user.id,name:String(user.name),role:user.role as Session['role'],permissions:String(user.permissions||'').split(',').filter(Boolean)};localStorage.removeItem(SESSION);sessionStorage.removeItem(SESSION);(remember?localStorage:sessionStorage).setItem(SESSION,JSON.stringify(next));setSession(next);return true
+  if(pending.current||error&&companyRef.current)return false
+  pending.current=true
+  setBusy(true)
+  try{
+   const company=companyRef.current
+   const user=dataRef.current.masters.users.find(u=>String(u.username).toLowerCase()===username.trim().toLowerCase()&&u.active)
+   if(!user)return false
+   const matches=user.passwordHash&&user.salt?await derivePassword(password,String(user.salt),Number(user.passwordIterations||150000))===user.passwordHash:!company&&user.id==='admin'&&password==='admin123'
+   if(!matches)return false
+   const next:Session={userId:user.id,name:String(user.name),role:user.role as Session['role'],permissions:String(user.permissions||'').split(',').filter(Boolean)}
+   saveLocalCompanySelection(company,remember)
+   writeLocalSession(company,next,remember)
+   setSession(next)
+   return true
+  }finally{pending.current=false;setBusy(false)}
  }
  async function restore(value:unknown) {
   if(pending.current){notify('Hay una operación en curso.');return false}pending.current=true;setBusy(true)
   try{if(session?.role!=='Administrador General')throw new Error('La restauración requiere Administrador General.');validateState(value)
    if(mode==='server'){accept(await api<Snapshot>('restore',{revision:revisionRef.current,requestId:uid(),command:{state:value}},true));notify('Copia restaurada en el servidor; usuarios y recuperación preservados.');return true}
    assertReceiptSnapshotContinuity(dataRef.current,value)
-   const previous=localStorage.getItem(STORAGE);if(previous)localStorage.setItem('sica.restore.previous',previous);const next=structuredClone(value);next.audit.push({id:uid(),at:new Date().toISOString(),user:session.name,action:'Restaurar copia de seguridad',detail:'Se preservó la base anterior como recuperación local.'});commit(next);setError('');notify('Copia restaurada.');return true
+   const previous=localStorage.getItem(localDataKey(companyRef.current));if(previous)localStorage.setItem(companyRef.current?`sica.restore.previous:${companyRef.current}`:'sica.restore.previous',previous);const next=structuredClone(value);next.audit.push({id:uid(),at:new Date().toISOString(),user:session.name,action:'Restaurar copia de seguridad',detail:'Se preservó la base anterior como recuperación local.'});commit(next);setError('');notify('Copia restaurada.');return true
   }catch(e){if(e instanceof NetworkError&&[401,409].includes(e.status))await reload();notify(`Error: ${e instanceof Error?e.message:'No se pudo restaurar.'}`);return false}finally{pending.current=false;setBusy(false)}
  }
- async function logout(){if(pending.current){notify('Esperá a que termine la operación antes de cerrar sesión.');return false}if(mode==='server'){try{await api('logout',{})}catch(e){if(!(e instanceof NetworkError&&e.status===401)){notify('No se pudo cerrar la sesión del servidor. Reintentá al recuperar conexión.');return false}}epoch.current++;setRemote(null);remoteRef.current=null;csrfRef.current='';revisionRef.current=0;setRevision(0);dataRef.current=initialState();setData(dataRef.current)}else{localStorage.removeItem(SESSION);sessionStorage.removeItem(SESSION);localStorage.removeItem('sica_isAuthenticated');setSession(null)}return true}
+ async function logout(){if(pending.current){notify('Esperá a que termine la operación antes de cerrar sesión.');return false}if(mode==='server'){try{await api('logout',{})}catch(e){if(!(e instanceof NetworkError&&e.status===401)){notify('No se pudo cerrar la sesión del servidor. Reintentá al recuperar conexión.');return false}}epoch.current++;setRemote(null);remoteRef.current=null;csrfRef.current='';revisionRef.current=0;setRevision(0);dataRef.current=initialState();setData(dataRef.current)}else{writeLocalSession(companyRef.current,null);localStorage.removeItem('sica_isAuthenticated');setSession(null)}return true}
  // api reads the current company and CSRF refs; keep this reader stable across polling snapshots.
  const fiscalConnection=useCallback(async():Promise<import('@/domain/fiscal').FiscalConnection>=>mode==='server'?api<import('@/domain/fiscal').FiscalConnection>('fiscal/status'):{configured:false,environment:'homologacion',productionEnabled:false},[])
  async function previewTaxCertificate(input:import('@/domain/tax-certificates').TaxCertificateInput){return mode==='server'?api<import('@/domain/tax-certificates').TaxCertificatePreview>('tax-certificates/preview',input):localTaxCertificatePreview(dataRef.current,input)}
@@ -142,6 +240,6 @@ export function StoreProvider({children}:{children:ReactNode}) {
  async function cloudBackup(){await api('server-backup',{});notify('Respaldo completo guardado en Supabase.')}
  async function recoveries(){return api<{id:number;revision:number;created:string;name:string;documents:number}[]>('recovery')}
  async function recoveryCopy(id:number){return api<State>(`recovery/${id}`)}
- function localCopy(){const raw=localStorage.getItem(STORAGE);if(!raw)throw new Error('No hay una base local para migrar.');const value=JSON.parse(raw);validateState(value);return value}
- return <Context.Provider value={{companies,companyId,selectCompany,data,currentData:()=>dataRef.current,session,branch,setBranch,error,notice,notify,transact,login,activeSessions,logout,restore,mode,ready,busy,revision,reload,exportBackup,cloudBackup:mode==='server'&&remoteBase?cloudBackup:null,localCopy,recoveries,recoveryCopy,previewTaxCertificate,previewVatSales,previewFiscal,operateFiscal,fiscalConnection,statementDeliveryStatus,sendStatement,marketplaceStatus,syncMarketplaces,readRecycleEntry}}>{children}</Context.Provider>
+ function localCopy(){const raw=localStorage.getItem(localDataKey(mode==='local'?companyRef.current:''));if(!raw)throw new Error('No hay una base local para migrar.');const value=JSON.parse(raw);validateState(value);return value}
+ return <Context.Provider value={{registerCompany,localOnboardingPending,saveLocalSetup,companies,companyId,selectCompany,data,currentData:()=>dataRef.current,session,branch,setBranch,error,notice,notify,transact,login,activeSessions,logout,restore,mode,ready,busy,revision,reload,exportBackup,cloudBackup:mode==='server'&&remoteBase?cloudBackup:null,localCopy,recoveries,recoveryCopy,previewTaxCertificate,previewVatSales,previewFiscal,operateFiscal,fiscalConnection,statementDeliveryStatus,sendStatement,marketplaceStatus,syncMarketplaces,readRecycleEntry}}>{children}</Context.Provider>
 }

@@ -4,14 +4,21 @@ import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import SicaLogo from '@/components/shared/SicaLogo'
 import { navigation } from '@/navigation'
 import { useStore } from '@/state/context'
-import { canAccess } from '@/domain/permissions'
+import { extraPermissionOptions } from '@/permission-options'
+import { canAccess, hasSelectedPermissions } from '@/domain/permissions'
 export default function Sidebar() {
  const {session}=useStore(),location=useLocation()
  const [collapsed,setCollapsed]=useState(false),[expanded,setExpanded]=useState('')
- const matchingPaths=[...navigation.flatMap(n=>n.items.map(([,p])=>[p,n.path])),...navigation.map(n=>[n.path,n.path])]
+ const sections=session?.role==='Personalizado'&&hasSelectedPermissions(session.permissions)?navigation.map(group=>{
+  const extra=(extraPermissionOptions[group.path]??[]).filter(([,path])=>canAccess(session,path))
+  if(!extra.length)return group
+  const landing=group.items.length===0?[[group.label,group.path]]:[]
+  return {...group,items:[...landing,...group.items,...extra]}
+ }):navigation
+ const matchingPaths=[...sections.flatMap(n=>n.items.map(([,p])=>[p,n.path])),...sections.map(n=>[n.path,n.path])]
  const activeGroup=matchingPaths.filter(([path])=>path===location.pathname||(path!=='/'&&location.pathname.startsWith(`${path}/`)))
   .sort(([a,aGroup],[b,bGroup])=>b.length-a.length||(a===location.pathname?0:Number(b===bGroup)-Number(a===aGroup)))[0]?.[1]||''
- return <aside className={`sidebar${collapsed?' collapsed':''}`}><NavLink to="/" className="sidebar-logo" aria-label="SICA — Ir al inicio"><SicaLogo background="dark" className="sidebar-logo-full"/><SicaLogo background="dark" compact className="sidebar-logo-symbol"/></NavLink><nav aria-label="Navegación principal" className="sidebar-nav sidebar-scroll">{navigation.map(n=>{
+ return <aside className={`sidebar${collapsed?' collapsed':''}`}><NavLink to="/" className="sidebar-logo" aria-label="SICA — Ir al inicio"><SicaLogo background="dark" className="sidebar-logo-full"/><SicaLogo background="dark" compact className="sidebar-logo-symbol"/></NavLink><nav aria-label="Navegación principal" className="sidebar-nav sidebar-scroll">{sections.map(n=>{
   const children=n.items.filter(([,p])=>canAccess(session,p)),Icon=n.icon,isActive=n.path===activeGroup
   if(!children.length&&!canAccess(session,n.path))return null
   const opened=expanded===n.path||(!expanded&&activeGroup===n.path)

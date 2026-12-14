@@ -27,6 +27,11 @@ export function accountStatement(state: State, side: Side, partyId: string, bran
 
 export const accountStatementMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
+export function accountStatementFilename(partyName: string) {
+ const name=partyName.normalize('NFC').trim().replace(/[\\/:*?"<>|\s\u0000-\u001f]+/g,'_').replace(/^[._]+|[._]+$/g,'')
+ return `Cuenta_Corriente_${Array.from(name || 'Sin_razón_social').slice(0,100).join('')}`
+}
+
 export async function buildAccountStatement(state: State, party: Party, branch = 'all') {
  const { entries,balance } = accountStatement(state,party.side,party.id,branch)
  const rows = entries.map(({document,charge,payment,balance,applications})=>({
@@ -35,8 +40,7 @@ export async function buildAccountStatement(state: State, party: Party, branch =
   Cargo:charge/100, 'Cobro o crédito':payment/100, 'Saldo acumulado':balance/100, Aplicaciones:applications, Observaciones:document.observations,
  }))
  rows.push({Cliente:party.name,Fecha:'',Sucursal:'',Comprobante:'Saldo final',Tipo:'',Neto:0,IVA:0,Cargo:0,'Cobro o crédito':0,'Saldo acumulado':balance/100,Aplicaciones:'',Observaciones:''})
- const name = `Cuenta corriente - ${party.code} - ${party.name}`.replace(/[\\/:*?"<>|\s]+/g,' ').slice(0,150)
- return {filename:`${name}.xlsx`,bytes:await buildXlsx(rows)}
+ return {filename:`${accountStatementFilename(party.name)}.xlsx`,bytes:await buildXlsx(rows)}
 }
 
 export async function downloadAccountStatement(state: State, party: Party, branch = 'all') {

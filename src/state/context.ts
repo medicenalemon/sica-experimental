@@ -1,3 +1,4 @@
+import type {LocalCompanyRegistration,LocalSetupChange} from '@/domain/local-company'
 import type {FiscalOptions,FiscalRequest,FiscalEnvironment,FiscalConnection} from '@/domain/fiscal'
 import { createContext, useContext } from 'react'
 import type { Command } from '@/domain/commands'
@@ -8,6 +9,8 @@ import type {RecycleEntryDetails} from '@/domain/recycle-bin'
 export interface CompanyChoice {id:string;label:string}
 export interface ActiveSession {id:string;userId:string;name:string;username:string;role:string;terminal:string;created:string|null;lastSeen:string|null;expires:string;current:boolean}
 export interface StoreValue {
+  registerCompany:(input:LocalCompanyRegistration)=>Promise<void>;
+  localOnboardingPending:boolean; saveLocalSetup:(change:LocalSetupChange)=>boolean;
   companies:CompanyChoice[]; companyId:string; selectCompany:(id:string)=>boolean;
   data: State; currentData:()=>State; session: Session | null; branch: string; setBranch: (id: string)=>void;
   error: string; notice: string; notify: (message: string)=>void;

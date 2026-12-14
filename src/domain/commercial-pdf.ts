@@ -7,8 +7,8 @@ import { createReceiptPdfDocument, receiptPdfLines } from './receipt-pdf'
 import type { ReceiptFonts } from './receipt-pdf'
 import { supplierOriginal, supplierOriginalLabel } from './supplier-originals'
 import type { Document, State } from './types'
+import { customerDocumentPath, customerDocumentTitles } from './statement-delivery'
 
-const titles = {factura:'Factura',credito:'Nota de crédito',debito:'Nota de débito'} as const
 const numberFormat=new Intl.NumberFormat('es-AR',{maximumFractionDigits:6})
 
 export async function commercialPdfFile(state:State,document:Document,fonts?:ReceiptFonts,context?:CommercialPrintContext) {
@@ -17,10 +17,19 @@ export async function commercialPdfFile(state:State,document:Document,fonts?:Rec
 }
 
 export async function buildCommercialPdf(state:State,document:Document,fonts?:ReceiptFonts,context:CommercialPrintContext=commercialPrintContext(state,document)) {
- if(document.kind==='factura'&&document.side==='cliente')return buildInternalInvoicePdf(document,context,state.settings.invoiceTemplate,fonts)
+ if(customerDocumentPath(document)){
+  const reference=(id:string)=>state.documents.find(item=>item.id===id)??state.notePrintReferences?.[id]
+  const source=reference(document.sourceId)
+  const associated=source?`${source.number} · ${dateLabel(source.date)}`:''
+  const applications=document.kind==='credito'?[...document.allocations.map(allocation=>{
+   const charge=reference(allocation.documentId)
+   return [charge?.number??'Documento no disponible',charge&&dateLabel(charge.date),money(allocation.amount)].filter(Boolean).join(' | ')
+  }),`Importe sin aplicación al registrar: ${money(document.total-document.allocations.reduce((sum,item)=>sum+item.amount,0))}`]:[]
+  return buildInternalInvoicePdf(document,context,state.settings.invoiceTemplate,fonts,{associated,applications})
+ }
  const doc=await createReceiptPdfDocument(fonts)
  const margin=12,width=186,bottom=273
- const title=titles[document.kind as keyof typeof titles]??'Comprobante'
+ const title=customerDocumentTitles[document.kind as keyof typeof customerDocumentTitles]??'Comprobante'
  const banner='COPIA INTERNA - SIN VALIDEZ FISCAL'
  const {company,party,lineSkus}=context
  const original=document.side==='proveedor'?supplierOriginal(state,document.id):undefined

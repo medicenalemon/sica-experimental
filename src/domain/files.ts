@@ -48,9 +48,9 @@ export async function buildPdf(title: string, rows: Record<string,unknown>[]) {
   if(!rows.length) doc.text('Sin movimientos para el filtro seleccionado.',10,40)
   return doc
 }
-export async function exportPdf(title: string, rows: Record<string,unknown>[]) {
+export async function exportPdf(title: string, rows: Record<string,unknown>[], filename=title) {
   const doc=await buildPdf(title,rows)
-  downloadBlob(`${title}.pdf`,doc.output('blob'))
+  downloadBlob(`${filename}.pdf`,doc.output('blob'))
 }
 export async function readXlsx(file: File): Promise<{headers:string[]; rows:Record<string,string>[]}> {
   if(file.size>10*1024*1024) throw new Error('El archivo debe pesar menos de 10 MB.')

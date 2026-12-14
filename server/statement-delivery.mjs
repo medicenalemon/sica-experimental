@@ -2,7 +2,7 @@ import {Buffer} from 'node:buffer'
 import {createHash,randomBytes} from 'node:crypto'
 import {accountStatementMime,buildAccountStatement,statementMessage} from '../.server/domain/account-statements.js'
 import {contactDestinations} from '../.server/domain/contact-drafts.js'
-import {bulkAccountsPath,bulkAccountCustomers} from '../.server/domain/statement-delivery.js'
+import {bulkAccountsPath,bulkAccountCustomers,customerDocumentPath} from '../.server/domain/statement-delivery.js'
 import {canAccess} from '../.server/domain/permissions.js'
 import {ApiError} from './api-error.mjs'
 import {integrationRecords,integrationSnapshot} from './integration-records.mjs'
@@ -39,16 +39,19 @@ export function statementDelivery(repository,config={},request=fetch) {
   if(typeof requestId!=='string'||!/^[-a-f0-9]{36}$/.test(requestId)||typeof partyId!=='string'||typeof branch!=='string'||!['email','whatsapp'].includes(channel))throw new ApiError(400,'Solicitud de envío inválida.')
   const isInvoice=source&&Object.hasOwn(source,'invoiceId')
   const fromBulk=!isInvoice&&typeof source?.sellerId==='string'
-  if(isInvoice&&(typeof source.invoiceId!=='string'||!['internal','fiscal'].includes(source.version)))throw new ApiError(400,'Solicitud de envío de factura inválida.')
-  if(!canAccess(actor,isInvoice?'/clientes/ventas':fromBulk?bulkAccountsPath:'/clientes/cuenta-corriente'))throw new ApiError(403,'Tu perfil no permite enviar este documento.')
-  if(!status[channel])return {channel,status:'unavailable',message:'Canal sin configurar.'}
+  if(isInvoice&&(typeof source.invoiceId!=='string'||!['internal','fiscal'].includes(source.version)))throw new ApiError(400,'Solicitud de envío de comprobante inválida.')
+  if(isInvoice&&!['/clientes/ventas','/clientes/notas'].some(path=>canAccess(actor,path)))throw new ApiError(403,'Tu perfil no permite enviar este documento.')
+  if(!isInvoice&&!canAccess(actor,fromBulk?bulkAccountsPath:'/clientes/cuenta-corriente'))throw new ApiError(403,'Tu perfil no permite enviar este documento.')
+  if(!isInvoice&&!status[channel])return {channel,status:'unavailable',message:'Canal sin configurar.'}
   const {state}=await integrationSnapshot(repository)
   const party=state.parties.find(item=>item.id===partyId&&item.side==='cliente'&&!item.archived)
   if(!party||(branch!=='all'&&!state.masters.branches.some(item=>item.id===branch)))throw new ApiError(404,'Cliente o sucursal no disponible.')
   let invoice
   if(isInvoice){
-   invoice=state.documents.find(item=>item.id===source.invoiceId&&item.partyId===partyId&&item.side==='cliente'&&item.kind==='factura')
-   if(!invoice||invoice.branchId!==branch)throw new ApiError(403,'Factura no disponible para el envío.')
+   invoice=state.documents.find(item=>item.id===source.invoiceId&&item.partyId===partyId&&item.side==='cliente')
+   const path=invoice&&customerDocumentPath(invoice)
+   if(!path||invoice.branchId!==branch||!canAccess(actor,path))throw new ApiError(403,'Comprobante no disponible para el envío.')
+   if(!status[channel])return {channel,status:'unavailable',message:'Canal sin configurar.'}
   }else if(fromBulk){
    const {sellers}=bulkAccountCustomers(state,branch)
    if(party.seller!==source.sellerId||!sellers.some(seller=>seller.id===source.sellerId))throw new ApiError(409,'El cliente ya no pertenece al listado seleccionado.')

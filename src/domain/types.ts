@@ -131,6 +131,7 @@ export interface InventoryCostBatch extends InventoryCostInput {productionRecove
 export interface Audit { id: string; at: string; user: string; action: string; detail: string }
 export interface ImportRun { id: string; at: string; name: string; type: string; total: number; ok: number; errors: { row: number; field: string; message: string }[]; user: string }
 export interface Settings {accountingCloseId?:string;
+  localRegistration?:import('./local-company').LocalRegistration;
   invoiceTemplate?:import('./invoice-template').InvoiceTemplate;
   agendaReward?:import('./agenda').AgendaRewardConfig;
   exerciseHistory?:{start:string;end:string}[];
@@ -140,6 +141,7 @@ export interface Settings {accountingCloseId?:string;
   onboarding: boolean; accountMap: Record<string, string>; accountingStandard: string;
 }
 export interface State {
+  notePrintReferences?:Record<string,Pick<Document,'number'|'date'>>;
   agendaRewardNotices?:import('./agenda').AgendaRewardNotice[];
   operationRewards?:import('./agenda').OperationReward[];
   retiredDocumentSequences?:Record<string,number>;

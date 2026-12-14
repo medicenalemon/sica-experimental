@@ -51,7 +51,7 @@ export function publicRecycleEntries(state: State, actor: Session, now: number) 
 const partyPath = (side: Side) => side === 'cliente' ? '/clientes/alta' : '/proveedores/alta'
 
 export function canRestoreRecycleEntry(entry: RecycleEntry, actor: Session | null) {
- if (!actor || entry.userId !== actor.userId) return false
+ if (!actor || entry.userId !== actor.userId || !canAccess(actor,recycleBinPath)) return false
  if (entry.kind === 'cheque') return actor.role === 'Administrador General'
  return canAccess(actor, entry.kind === 'cliente' || entry.kind === 'proveedor' ? partyPath(entry.kind) : recyclableOperationPaths[entry.kind])
 }

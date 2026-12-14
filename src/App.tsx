@@ -12,6 +12,8 @@ import AuthLayout from '@/components/layout/AuthLayout'
 import ProtectedRoute from '@/components/auth/ProtectedRoute'
 import DashboardPage from '@/pages/DashboardPage'
 import LoginPage from '@/pages/auth/LoginPage'
+import RegisterCompanyPage from '@/pages/auth/RegisterCompanyPage'
+import OnboardingPage from '@/pages/gestion/OnboardingPage'
 import PartiesPage from '@/pages/gestion/PartiesPage'
 import DocumentsPage from '@/pages/gestion/DocumentsPage'
 import MasterPage from '@/pages/gestion/MasterPage'
@@ -59,7 +61,7 @@ export default function App() {
  ['/clientes/ventas','cliente','factura'],['/clientes/notas/credito','cliente','credito'],['/clientes/notas/debito','cliente','debito'],['/clientes/cobros','cliente','cobro'],['/clientes/pedidos','cliente','pedido'],['/clientes/remitos','cliente','remito'],
  ['/proveedores/compras','proveedor','factura'],['/proveedores/notas/credito','proveedor','credito'],['/proveedores/notas/debito','proveedor','debito'],['/proveedores/pagos','proveedor','pago'],['/proveedores/ordenes','proveedor','orden-compra'],['/proveedores/remitos','proveedor','remito'],
  ]
- return <StoreProvider><BrowserRouter><Routes><Route element={<AuthLayout/>}><Route path="/login" element={<LoginPage/>}/></Route><Route element={<ProtectedRoute/>}><Route element={<AppLayout/>}>
+ return <StoreProvider><BrowserRouter><Routes><Route element={<AuthLayout/>}><Route path="/login" element={<LoginPage/>}/><Route path="/registrarse" element={<RegisterCompanyPage/>}/></Route><Route element={<ProtectedRoute/>}><Route element={<AppLayout/>}>
  <Route path="/" element={<DashboardPage/>}/><Route path="/produccion" element={<ProductionPage/>}/>
  <Route path={recycleBinPath} element={<RecycleBinPage/>}/>
  <Route path={agendaPath} element={<AgendaPage/>}/>
@@ -85,7 +87,7 @@ export default function App() {
  <Route path="/reportes/cuentas-corrientes-masivas" element={<BulkAccountsPage/>}/>
  <Route path="/produccion/cuentas-corrientes-masivas" element={<LegacyRoute to="/reportes/cuentas-corrientes-masivas"/>}/>
  <Route path="/importaciones" element={<ImportsHub/>}/><Route path="/importaciones/gestionar" element={<ImportsPage/>}/><Route path="/importaciones/historial" element={<ImportsPage history/>}/>{importSpecs.map(({id})=><Route key={id} path={`/importaciones/${id}`} element={<ImportsPage key={id} type={id}/>}/>)}
- <Route path="/configuracion" element={<SettingsPage/>}/><Route path="/administracion/parametros" element={<SettingsPage/>}/><Route path="/administracion/sesiones" element={<SessionsPage/>}/><Route path="/administracion/usuarios" element={<UsersPage/>}/><Route path="/administracion/auditoria" element={<AuditPage/>}/><Route path="/onboarding" element={<SettingsPage onboarding/>}/><Route path="/acerca-de" element={<AboutPage/>}/><Route path="/herramientas/calculadora" element={<ToolsPage/>}/>
+ <Route path="/configuracion" element={<SettingsPage/>}/><Route path="/administracion/parametros" element={<SettingsPage/>}/><Route path="/administracion/sesiones" element={<SessionsPage/>}/><Route path="/administracion/usuarios" element={<UsersPage/>}/><Route path="/administracion/auditoria" element={<AuditPage/>}/><Route path="/onboarding" element={<OnboardingPage/>}/><Route path="/acerca-de" element={<AboutPage/>}/><Route path="/herramientas/calculadora" element={<ToolsPage/>}/>
  {['/finanzas','/productos','/stock','/administracion','/herramientas','/repositorio-inteligente'].map(path=><Route key={path} path={path} element={<ModulePage path={path}/>}/>)}
  <Route path="*" element={<NotFound/>}/>
  </Route></Route></Routes></BrowserRouter></StoreProvider>

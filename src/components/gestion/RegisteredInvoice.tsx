@@ -4,6 +4,7 @@ import { PdfDownload } from '@/components/gestion/PdfPreview'
 import { usePdfFile } from '@/components/gestion/usePdfFile'
 import { Panel } from '@/components/gestion/UI'
 import { downloadBlob } from '@/domain/files'
+import { customerDocumentTitles } from '@/domain/statement-delivery'
 import type { Document, State } from '@/domain/types'
 
 export default function RegisteredInvoice({document,state}:{document:Document;state:State}) {
@@ -22,7 +23,8 @@ export default function RegisteredInvoice({document,state}:{document:Document;st
   downloadBlob(file.name,file.blob)
  },[file])
 
- return <Panel title={`Factura registrada · ${document.number}`}>
+ const title=customerDocumentTitles[document.kind as keyof typeof customerDocumentTitles]
+ return <Panel title={`${title} registrada · ${document.number}`}>
   {result?.error?<p role="alert">No se pudo generar el PDF. {result.error}</p>:!file&&<p role="status">Preparando PDF…</p>}
   <div className="actions">
    <PdfDownload file={file}/>

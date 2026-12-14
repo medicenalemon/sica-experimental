@@ -186,6 +186,25 @@ test('production PDF paginates long authorization observations and retains their
 
 const receiptPrint=await import(pathToFileURL(join(dir,'receipt-print.mjs')).href),receiptPdf=await import(pathToFileURL(join(dir,'receipt-pdf.mjs')).href),receiptEngine=await import(pathToFileURL(join(dir,'engine.mjs')).href)
 const receiptFonts={regular:new Uint8Array(readFileSync('public/fonts/DejaVuSans.ttf')),bold:new Uint8Array(readFileSync('public/fonts/DejaVuSans-Bold.ttf'))}
+test('customer credit and debit notes follow the selected invoice layout and preserve the note details',async()=>{
+ const {s,request}=printFixture('A')
+ const original=s.documents.find(document=>document.id===request.documentId)
+ for(const [kind,title] of [['credito','Nota de crédito'],['debito','Nota de débito']]){
+  const note=createDocument(s,{...original,kind,sourceId:original.id},'Administrador General')
+  for(const [model,color,accent] of [['moderno','bordo','0.624 0.071 0.224 rg'],['compacto','verde','0.086 0.396 0.204 rg']]){
+   s.settings.invoiceTemplate={model,color}
+   const pdf=await buildCommercialPdf(s,note,receiptFonts)
+   const invoice=await buildCommercialPdf(s,original,receiptFonts)
+   assert.ok(invoice.internal.pages[1].some(block=>block.includes(accent)))
+   assert.ok(pdf.internal.pages[1].some(block=>block.includes(accent)))
+   assert.deepEqual(pdf.internal.pages[1].slice(0,4),invoice.internal.pages[1].slice(0,4))
+   const text=pdfText(pdf)
+   assert.ok(text.includes(title))
+   assert.ok(text.includes('SIN VALIDEZ FISCAL'))
+   assert.ok(text.includes(original.number))
+  }
+ }
+})
 test('the configurable invoice example uses the real PDF with no fabricated authorization or scannable QR',async()=>{
  const file=await invoiceExamplePdfFile({model:'moderno',color:'bordo'})
  const result=spawnSync('pdftotext',['-','-'],{input:Buffer.from(await file.blob.arrayBuffer()),encoding:'utf8',timeout:20000})

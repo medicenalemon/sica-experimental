@@ -29,11 +29,11 @@ export function Modal({title,children,onClose}:{title:string;children:ReactNode;
  }
  return <div className="modal-backdrop" onClick={onClose}><section ref={dialog} onKeyDown={keyDown} className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={e=>e.stopPropagation()}><header><h2>{title}</h2><button className="icon-button" aria-label="Cerrar" onClick={onClose}><X size={20}/></button></header>{children}</section></div>}
 export interface Column {key:string;label:string;render?:(row: Record<string,unknown>)=>ReactNode}
-export function DataTable({columns,rows,title='Reporte',search=true,exportable=true}:{columns:Column[];rows:object[];title?:string;search?:boolean;exportable?:boolean}) {
+export function DataTable({columns,rows,title='Reporte',search=true,exportable=true,exportFilename=title}:{columns:Column[];rows:object[];title?:string;search?:boolean;exportable?:boolean;exportFilename?:string}) {
   const [query,setQuery]=useState('')
   const {notify}=useStore()
   const visible=(rows as Record<string,unknown>[]).filter(r=>JSON.stringify(r).toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es')))
   const exportRows=visible.map(r=>Object.fromEntries(columns.filter(c=>c.key!=='actions').map(c=>[c.label,r[c.key]??''])))
-  async function download(format:string) { try { if(format==='xlsx') await exportXlsx(title,exportRows); else await exportPdf(title,exportRows) } catch {notify('Error: no se pudo generar el archivo.')} }
+  async function download(format:string) { try { if(format==='xlsx') await exportXlsx(exportFilename,exportRows); else await exportPdf(title,exportRows,exportFilename) } catch {notify('Error: no se pudo generar el archivo.')} }
   return <div className="card table-card"><div className="table-toolbar">{search && <label className="search-input"><Search size={17}/><input aria-label="Buscar registros" placeholder="Buscar en los registros…" value={query} onChange={e=>setQuery(e.target.value)}/></label>}<span className="muted">{visible.length} registros</span>{exportable && <div className="actions"><button className="button secondary small" onClick={()=>download('xlsx')}><Download size={14}/>XLSX</button><button className="button secondary small" onClick={()=>download('pdf')}><FileText size={14}/>PDF</button></div>}</div>{visible.length ? <div className="table-scroll"><table className="erp-table"><thead><tr>{columns.map(c=><th key={c.key}>{c.label}</th>)}</tr></thead><tbody>{visible.map((r,i)=><tr key={String(r.id??i)}>{columns.map(c=><td key={c.key}>{c.render ? c.render(r) : (reportDate(r[c.key],c.label)||String(r[c.key]??'—'))}</td>)}</tr>)}</tbody></table></div> : <Empty message={query?'No hay coincidencias.':'Todavía no hay registros.'}/>}</div>
 }

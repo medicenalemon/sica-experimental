@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { test, after } from 'node:test'
 if(!globalThis.crypto)globalThis.crypto=webcrypto
 const dir=mkdtempSync(join(tmpdir(),'sica-domain-'))
-for(const name of ['receipt-print','commercial-print-context','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','product-sku','files','account-statements','contact-drafts','recycle-bin','recycle-operations','document-numbering','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','calculator','invoice-template','commands','auth','modules']) {
+for(const name of ['receipt-print','commercial-print-context','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','product-sku','files','account-statements','statement-delivery','contact-drafts','recycle-bin','recycle-operations','document-numbering','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','calculator','invoice-template','commands','local-company','auth','modules']) {
  const source=readFileSync(resolve(`src/domain/${name}.ts`),'utf8')
  writeFileSync(join(dir,`${name}.js`),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)
 }
@@ -2120,4 +2120,38 @@ test('operational recycle rejects reconciliations, cash and accounting closes, f
  assert.throws(()=>restoreRecycleEntry(state,actor,saved.id,now),/saldo disponible/)
  assert.equal(state.recycleBin[0].id,saved.id)
  assert.equal(state.treasuryMoves.some(m=>m.documentId===transfer),false)
+})
+
+
+test('explicit custom permissions do not inherit other functions from a selected module',()=>{
+ const {canAccess,encodeSelectedPermissions}=require(join(dir,'permissions.js'))
+ const actor={userId:'custom',name:'Prueba',role:'Personalizado',permissions:encodeSelectedPermissions(['/clientes','/clientes/notas','/herramientas/calculadora']).split(',')}
+ assert.equal(canAccess(actor,'/clientes'),true)
+ assert.equal(canAccess(actor,'/clientes/notas/credito'),true)
+ assert.equal(canAccess(actor,'/herramientas/calculadora'),true)
+ for(const path of ['/clientes/alta','/clientes/ventas','/herramientas/notas','/administracion/recompensas'])assert.equal(canAccess(actor,path),false,path)
+ assert.equal(canAccess({...actor,permissions:['/clientes']},'/clientes/ventas'),true)
+})
+
+test('local registration creates an isolated company and resumes the saved onboarding step',async()=>{
+ const {createLocalCompany,advanceLocalSetup}=require(join(dir,'local-company.js'))
+ const input={name:'Empresa de prueba',iva:'Consumidor Final',cuit:'',address:'Domicilio local',phone:'123',
+  email:'qa@example.test',transport:'Transporte QA',seller:'Vendedor QA',commission:'7.5',administrator:'Administradora de prueba',
+  username:'admin-qa',password:'solo-para-pruebas'}
+ await assert.rejects(createLocalCompany({...input,iva:'Responsable Inscripto'}),/CUIT válido/)
+ const state=await createLocalCompany(input)
+ assert.equal(state.settings.localRegistration.commission,7.5)
+ assert.deepEqual(state.masters.users.map(user=>user.username),[input.username])
+ assert.ok(state.masters.users[0].passwordHash)
+ assert.equal(JSON.stringify(state).includes(input.password),false)
+ assert.throws(()=>advanceLocalSetup(state,{step:'users'}),/Volvé a abrir/)
+ advanceLocalSetup(state,{step:'industry',industry:'Actividad de prueba'})
+ const resumed=JSON.parse(JSON.stringify(state))
+ assert.equal(resumed.settings.localRegistration.step,'vat')
+ assert.equal(resumed.settings.industry,'Actividad de prueba')
+ advanceLocalSetup(resumed,{step:'vat',defaultVat:'0'})
+ advanceLocalSetup(resumed,{step:'users'})
+ assert.equal(resumed.settings.defaultVat,'0')
+ assert.equal(resumed.settings.onboarding,true)
+ assert.equal(state.settings.onboarding,false)
 })
