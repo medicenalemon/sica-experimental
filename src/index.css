@@ -2003,18 +2003,22 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 .recycle-bin-count { font-size:12px; margin-bottom:14px; }
 .recycle-bin-page .empty-state { min-height:160px; }
 .tool-shortcuts {
+ --tool-shortcut-size:36px;
+ --tool-shortcut-gap:10px;
  position:fixed;
- inset:auto max(24px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) auto;
+ inset:auto max(24px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) auto;
  z-index:90;
  display:flex;
- gap:12px;
+ flex-direction:column;
+ align-items:flex-end;
+ gap:var(--tool-shortcut-gap);
 }
 .tool-shortcut {
  position:relative;
  display:grid;
  place-items:center;
- inline-size:40px;
- block-size:40px;
+ inline-size:var(--tool-shortcut-size);
+ block-size:var(--tool-shortcut-size);
  border:1px solid #fb923c;
  border-radius:50%;
  background:#fff;
@@ -2023,7 +2027,7 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 }
 .tool-shortcut:hover { background:#fff7ed; color:#9a3412; }
 .tool-shortcut:focus-visible { outline:2px solid #9a3412; outline-offset:5px; }
-.tool-shortcut svg { inline-size:0.5cm; block-size:0.5cm; }
+.tool-shortcut svg { inline-size:18px; block-size:18px; }
 .tool-shortcut-count {
  position:absolute;
  inset:0 -5px auto auto;
@@ -2047,6 +2051,18 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 .field-inline-action { display:flex; gap:0.5rem; align-items:stretch; min-width:0; }
 .field-inline-action select { min-width:0; }
 .field-inline-action .button { flex:0 0 auto; padding-inline:0.7rem; }
+.invoice-general-panel { overflow:visible; }
+.invoice-party-select { position:relative; display:block; flex:1; min-width:0; }
+.invoice-party-options {
+ position:absolute; inset:calc(100% + 4px) 0 auto; z-index:16;
+ max-height:260px; overflow-y:auto; margin:0; padding:4px; list-style:none;
+ background:#fff; border:1px solid #cbd5e1; border-radius:6px; box-shadow:0 8px 20px #0f172a20;
+ color:#334155; font-size:12px;
+}
+.invoice-party-options li { display:flex; justify-content:space-between; gap:8px; padding:8px; cursor:pointer; }
+.invoice-party-options li:hover,.invoice-party-options li[aria-selected=true] { background:#fff7ed; color:#9a3412; }
+.invoice-party-options small { color:#64748b; }
+.invoice-party-options[role=status] { padding:10px 12px; }
 .recycle-bin-table-scroll { scrollbar-color:#94a3b8 #f1f5f9; scrollbar-width:thin; }
 .recycle-bin-table th,.recycle-bin-table td { padding-inline:15px; }
 .recycle-bin-table .recycle-bin-reference { min-width:185px; overflow-wrap:anywhere; }

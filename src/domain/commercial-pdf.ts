@@ -109,6 +109,7 @@ export async function buildCommercialPdf(state:State,document:Document,fonts?:Re
  paragraph(party?.name||'Contraparte no disponible',10,true)
  if(party?.cuit)paragraph(`CUIT: ${party.cuit}`)
  if(document.taxIdentity)paragraph('Identidad impositiva conservada al registrar.')
+ if(document.supplierReference)paragraph(`Número original del proveedor: ${document.supplierReference}`,9,true)
  if(original){
   const {input}=original.preview
   paragraph(`Original del proveedor: ${supplierOriginalLabel(original)} | Fecha: ${dateLabel(input.date)}`,9,true)

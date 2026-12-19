@@ -10,12 +10,17 @@ import { Link } from 'react-router-dom'
 import {inventoryCostDate} from '@/domain/inventory-dates'
 import {revenueTaxWork} from '@/domain/revenue-accruals'
 import type { Side } from '@/domain/types'
-import { accountStatement, accountStatementFilename } from '@/domain/account-statements'
+import { accountStatement, accountReportTitle, accountReportFilename, accountStatementLegend } from '@/domain/account-statements'
 import { canAccess } from '@/domain/permissions'
 import { useStore } from '@/state/context'
 import {documentSign, isCommercialDocument} from '@/domain/engine'
 import { money, dateLabel, today } from '@/domain/constants'
 import { Page, Panel, Field, Metric, DataTable, Hint } from '@/components/gestion/UI'
+
+function accountExport(title:string,summary=false) {
+ const reportTitle=summary?`Cuenta corriente ${title}`:accountReportTitle(title)
+ return {filename:accountReportFilename(reportTitle),identity:{title:reportTitle,legend:accountStatementLegend}}
+}
 
 export function CurrentAccount({side}:{side:Side}) {
  const {data,branch}=useStore()
@@ -27,7 +32,11 @@ export function CurrentAccount({side}:{side:Side}) {
   ...d,client:data.parties.find(p=>p.id===d.partyId)?.name,dateLabel:dateLabel(d.date),net:money(d.net),vat:money(d.vat),
   charge:charge?money(charge):'—',payment:payment?money(payment):'—',balance:money(balance),applications,
  }))
- return <Page title={`Cuenta corriente de ${side==='cliente'?'clientes':'proveedores'}`} subtitle="Cargos, cancelaciones parciales, anticipos y saldos. Los filtros de fecha conservan el saldo acumulado anterior."><Panel><div className="form-grid three"><Field label="Contraparte"><select value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Todas</option>{data.parties.filter(p=>p.side===side).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><Field label="Desde"><DateInput value={from} onChange={e=>setFrom(e.target.value)}/></Field><Field label="Hasta"><DateInput value={to} onChange={e=>setTo(e.target.value)}/></Field></div></Panel><div className="metrics-grid"><Metric label="Saldo total de la selección" value={money(total)} detail="Positivo: pendiente. Negativo: anticipo o saldo a favor."/><Metric label="Movimientos en el período" value={rows.length}/></div><DataTable title={`Cuenta corriente ${side}`} exportFilename={party&&accountStatementFilename(party.name)} rows={rows} columns={[{key:'dateLabel',label:'Fecha'},{key:'number',label:'Comprobante'},{key:'client',label:'Contraparte'},{key:'net',label:'Neto'},{key:'vat',label:'IVA'},{key:'charge',label:'Cargo'},{key:'payment',label:'Cancelación'},{key:'balance',label:'Saldo acumulado'},{key:'applications',label:'Aplicación'},{key:'observations',label:'Observaciones'}]}/></Page>
+ return <Page title={`Cuenta corriente de ${side==='cliente'?'clientes':'proveedores'}`} subtitle="Cargos, cancelaciones parciales, anticipos y saldos. Los filtros de fecha conservan el saldo acumulado anterior."><Panel><div className="form-grid three"><Field label="Contraparte"><select value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Todas</option>{data.parties.filter(p=>p.side===side).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><Field label="Desde"><DateInput value={from} onChange={e=>setFrom(e.target.value)}/></Field><Field label="Hasta"><DateInput value={to} onChange={e=>setTo(e.target.value)}/></Field></div></Panel><div className="metrics-grid"><Metric label="Saldo total de la selección" value={money(total)} detail="Positivo: pendiente. Negativo: anticipo o saldo a favor."/><Metric label="Movimientos en el período" value={rows.length}/></div><DataTable title={`Cuenta corriente ${side}`} describeExport={(visible,query)=>{
+  const ids=new Set(visible.map(row=>row.partyId))
+  const selected=party??(query.trim()&&ids.size===1?data.parties.find(item=>item.id===ids.values().next().value):undefined)
+  return accountExport(selected?.name??side,!selected)
+ }} rows={rows} columns={[{key:'dateLabel',label:'Fecha'},{key:'number',label:'Comprobante'},{key:'client',label:'Contraparte'},{key:'net',label:'Neto'},{key:'vat',label:'IVA'},{key:'charge',label:'Cargo'},{key:'payment',label:'Cancelación'},{key:'balance',label:'Saldo acumulado'},{key:'applications',label:'Aplicación'},{key:'observations',label:'Observaciones'}]}/></Page>
 }
 export default function ReportsPage({type='overview'}:{type?:string}) {
  const {data,branch,session}=useStore()
@@ -42,6 +51,27 @@ export default function ReportsPage({type='overview'}:{type?:string}) {
  const pendingRevenueInvoice=(data.revenueAccruals||[]).some(a=>a.date<=to&&(branch==='all'||a.preview.source.branchId===branch)&&data.documents.some(d=>d.kind==='factura'&&d.sourceId===a.sourceId&&inventoryCostDate(d)<=to)&&!data.revenueSettlements?.some(s=>s.accrualId===a.id&&s.date<=to))
  const reportLinks=[['Ventas','ventas'],['Compras y centros de costos','compras'],['Financieros','financieros'],['IVA ventas y compras','impositivos'],['Retenciones y percepciones','retenciones-percepciones'],['Inventario','inventario'],['Saldos de cuentas corrientes','cuentas-corrientes'],['Cuentas Corrientes Masivas','cuentas-corrientes-masivas']]
  if(type==='overview')return <Page title="Centro de reportes" subtitle="Reportes calculados a partir de las operaciones registradas. Todos admiten exportación XLSX y PDF."><div className="module-grid">{reportLinks.filter(([,route])=>canAccess(session,`/reportes/${route}`)).map(([name,route])=><Link key={route} className="card module-link" to={`/reportes/${route}`}><h2>{name}</h2><p>Consultar y exportar →</p></Link>)}</div></Page>
+ if(type==='cuentas-corrientes')return <Page title="Cuentas corrientes">
+  <Panel><Field label="Saldo al"><DateInput value={to} onChange={event=>setTo(event.target.value)}/></Field></Panel>
+  {(['cliente','proveedor'] as const).map(side=>{
+   const clients=side==='cliente',path=clients?'/clientes/cuenta-corriente':'/proveedores/cuenta-corriente'
+   const movements=data.documents.filter(document=>document.side===side&&(branch==='all'||document.branchId===branch)&&(!to||document.date<=to))
+   const balances=new Map<string,number>()
+   for(const document of movements)balances.set(document.partyId,(balances.get(document.partyId)??0)+document.total*documentSign(document.kind))
+   const parties=data.parties.filter(party=>party.side===side).map(party=>({...party,balance:money(balances.get(party.id)??0)}))
+   const title=clients?'Saldo clientes':'Saldo proveedores'
+   return <Panel title={title} key={side}>
+    <DataTable title={title} rows={parties} searchLabel={clients?'Buscar clientes':'Buscar proveedores'} searchKeys={['name','code','cuit']}
+     describeExport={visible=>{
+      if(visible.length!==1)return {filename:title,identity:{title,legend:accountStatementLegend}}
+      const name=String(visible[0].name)
+      return {filename:accountReportFilename(`Cuenta corriente ${name}`),identity:{title:accountReportTitle(name),legend:accountStatementLegend}}
+     }}
+     columns={[{key:'code',label:'Código'},{key:'name',label:'Razón social'},{key:'cuit',label:'CUIT'},{key:'balance',label:'Saldo al cierre'},
+      ...(canAccess(session,path)?[{key:'actions',label:'Cuenta',render:(party:Record<string,unknown>)=><Link className="button secondary small" to={`${path}?${new URLSearchParams({party:String(party.id),to})}`}>Ver movimientos</Link>}]:[])]}/>
+   </Panel>
+  })}
+ </Page>
  const titles:Record<string,string>={ventas:'Reporte de ventas',compras:'Compras y gastos por centro de costos',financieros:'Reporte financiero',impositivos:'IVA ventas y compras',inventario:'Reporte de inventario','cuentas-corrientes':'Saldos de clientes y proveedores'}
  let rows:Record<string,unknown>[]=[],columns:{key:string;label:string}[]=[]
  if(type==='ventas'||type==='compras') {
@@ -57,9 +87,6 @@ export default function ReportsPage({type='overview'}:{type?:string}) {
  } else if(type==='inventario') {
    rows=data.products.filter(p=>p.kind==='Producto').map(p=>{const moves=data.stockMoves.filter(m=>m.productId===p.id&&(branch==='all'||m.branchId===branch)&&m.date<=to),available=moves.reduce((n,m)=>n+m.quantity,0);return {id:p.id,sku:p.sku,name:p.name,category:p.category,quantity:available,minimum:p.minimum,state:available<p.minimum?'Bajo mínimo':'Disponible',value:money(Math.round(available*p.cost))}})
    columns=[{key:'sku',label:'SKU'},{key:'name',label:'Descripción'},{key:'category',label:'Rubro'},{key:'quantity',label:'Stock al cierre'},{key:'minimum',label:'Mínimo'},{key:'state',label:'Estado'},{key:'value',label:'Costo de referencia'}]
- } else if(type==='cuentas-corrientes') {
-   rows=data.parties.map(p=>({...p,side:p.side==='cliente'?'Cliente':'Proveedor',balance:money(data.documents.filter(d=>d.partyId===p.id&&(branch==='all'||d.branchId===branch)&&d.date<=to).reduce((n,d)=>n+d.total*documentSign(d.kind),0))}))
-   columns=[{key:'side',label:'Tipo'},{key:'code',label:'Código'},{key:'name',label:'Contraparte'},{key:'balance',label:'Saldo al cierre'}]
  } else {
    rows=data.masters.treasury.filter(t=>branch==='all'||t.branchId===branch).map(t=>{const movements=data.treasuryMoves.filter(m=>m.treasuryId===t.id&&m.date>=from&&m.date<=to);const opening=data.treasuryMoves.filter(m=>m.treasuryId===t.id&&m.date<from).reduce((n,m)=>n+m.amount,0);return {id:t.id,name:t.name,type:t.type,opening:money(opening),in:money(movements.filter(m=>m.amount>0).reduce((n,m)=>n+m.amount,0)),out:money(-movements.filter(m=>m.amount<0).reduce((n,m)=>n+m.amount,0)),balance:money(opening+movements.reduce((n,m)=>n+m.amount,0))}})
    columns=[{key:'name',label:'Caja / cuenta'},{key:'type',label:'Tipo'},{key:'opening',label:'Saldo inicial'},{key:'in',label:'Ingresos'},{key:'out',label:'Egresos'},{key:'balance',label:'Saldo final'}]

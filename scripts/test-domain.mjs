@@ -144,7 +144,7 @@ test('rejected cheque creates exactly one internal debit and restores debt',()=>
 test('treasury transfer preserves total and records destination for closing',()=>{const s=fixture();post(s,'cobro',{letter:'X',lines:[],payments:[{method:'Efectivo',amount:50000,treasuryId:'caja-principal',reference:''}]});engine.transferTreasury(s,'caja-principal','banco-demo',30000,today(),'Cierre diario',true);assert.equal(s.treasuryMoves.reduce((n,m)=>n+m.amount,0),50000);assert.equal(s.masters.cashClosures[0].toId,'banco-demo');balanced(s)})
 test('closed period blocks documents and manual journal',()=>{const s=fixture();s.settings.closedUntil=today();assert.throws(()=>post(s),/cerrado/);assert.throws(()=>engine.addManualEntry(s,'Administrador General',today(),'Manual','central',[{accountId:'1.1.1',debit:100,credit:0},{accountId:'3.1',debit:0,credit:100}]),/cerrado/)})
 test('manual journal rejects imbalance and allows proper double entry',()=>{const s=fixture();assert.throws(()=>engine.addManualEntry(s,'Administrador General',today(),'Manual','central',[{accountId:'1.1.1',debit:100,credit:0},{accountId:'3.1',debit:0,credit:99}]),/igual/);engine.addManualEntry(s,'Administración',today(),'Manual','central',[{accountId:'1.1.1',debit:100,credit:0},{accountId:'3.1',debit:0,credit:100}]);balanced(s)})
-test('import rejects invalid rows without changing them and commits valid rows',()=>{const s=fixture(),spec=importSpecs.find(i=>i.id==='productos'),rows=[{__row:'2',SKU:'NUEVO',Descripcion:'Nuevo',IVA:'21',Precio:'123'},{__row:'3',SKU:'MALO',Descripcion:'',IVA:'21'}];const before=s.products.length,result=processImport(s,spec,rows,'Administrador General',true);assert.equal(result.validRows.length,1);assert.equal(result.errors[0].row,3);assert.equal(s.products.length,before+1);assert.ok(!s.products.some(p=>p.sku==='MALO'))})
+test('import rejects invalid rows without changing them and commits valid rows',()=>{const s=fixture(),spec=importSpecs.find(i=>i.id==='productos'),rows=[{__row:'2',SKU:'NUEVO',Descripcion:'Nuevo',IVA:'21',Precio:'123',Rubro:'Textil','Acepta Stock Negativo':'No','Utiliza variantes':'No'},{__row:'3',SKU:'MALO',Descripcion:'',IVA:'21'}];const before=s.products.length,result=processImport(s,spec,rows,'Administrador General',true);assert.equal(result.validRows.length,1);assert.equal(result.errors[0].row,3);assert.equal(s.products.length,before+1);assert.ok(!s.products.some(p=>p.sku==='MALO'))})
 test('multi-line import rejects entire document if any SKU is unknown',()=>{const s=fixture(),spec=importSpecs.find(i=>i.id==='pedidos'),r={Referencia:'PED-1',Codigo:'CLI-00001',SKU:'REM-M-NEG',Cantidad:'1',Precio:'100',Fecha:today(),Sucursal:'Casa Central'};const result=processImport(s,spec,[{...r,__row:'2'},{...r,SKU:'UNKNOWN',__row:'3'}],'Administrador General',true);assert.equal(result.validRows.length,0);assert.equal(result.errors.length,2);assert.equal(s.documents.length,0)})
 test('document import is idempotent by reference',()=>{const s=fixture(),spec=importSpecs.find(i=>i.id==='pedidos'),rows=[{__row:'2',Referencia:'PED-1',Codigo:'CLI-00001',SKU:'REM-M-NEG',Cantidad:'1',Precio:'100',Fecha:today(),Sucursal:'Casa Central'}];assert.equal(processImport(s,spec,rows,'Administrador General',true).validRows.length,1);assert.equal(processImport(s,spec,rows,'Administrador General',true).validRows.length,0);assert.equal(s.documents.length,1)})
 test('permission matrix blocks adjustments and administration for warehouse users',()=>{const session={userId:'u',name:'U',role:'Depósito',permissions:[]};assert.ok(canAccess(session,'/clientes/remitos/nuevo'));assert.ok(!canAccess(session,'/clientes/ventas/factura'));assert.ok(!canAccess(session,'/stock/ajustes'));assert.ok(!canAccess(session,'/administracion/usuarios'));assert.ok(!canAccess(null,'/'))})
@@ -553,7 +553,7 @@ test('asset depreciation reviews all branches and rejects uncapitalized purchase
  engine.createDocument(s,{...invoice,kind:'credito',date:'2026-10-11',due:'2026-10-11',sourceId:invoice.id},actor.role);assert.throws(()=>reviewedDep(s,'2026-10-20'),/notas/);const sold=assetFixture();acquireFixedAsset(sold.s,reviewedAsset(sold.s,sold.asset),sold.actor);engine.createDocument(sold.s,{...sold.invoice,sourceId:'',side:'cliente',partyId:sold.s.parties.find(p=>p.side==='cliente').id,date:'2026-10-11',due:'2026-10-11'},sold.actor.role);assert.throws(()=>reviewedDep(sold.s,'2026-10-20'),/baja/);validateState(sold.s);assert.throws(()=>previewAccountingClose(s,{date:'2026-10-20',reference:'Costo pendiente de revisión',reason:'Control',acknowledged:[]}),/baja|notas|costo/);validateState(s)
 })
 test('product import explicitly classifies fixed assets without permitting resale stock on them',()=>{
- const s=fixture(),spec=importSpecs.find(i=>i.id==='productos'),rows=[{__row:'2',SKU:'BU-IMPORT',Descripcion:'Equipo importado',IVA:'21',Tipo:'Bien de uso'},{__row:'3',SKU:'BU-STOCK',Descripcion:'Equipo con stock incorrecto',IVA:'21',Tipo:'Bien de uso','Stock Real':'1'},{__row:'4',SKU:'BU-TIPO',Descripcion:'Tipo incorrecto',IVA:'21',Tipo:'Otro'}],result=processImport(s,spec,rows,'Administración',true);assert.deepEqual(result.validRows,[2]);assert.equal(result.errors.length,2);assert.equal(s.products.find(p=>p.sku==='BU-IMPORT').kind,'Bien de uso');assert.ok(!s.products.some(p=>['BU-STOCK','BU-TIPO'].includes(p.sku)));validateState(s)
+ const s=fixture(),spec=importSpecs.find(i=>i.id==='productos'),rows=[{__row:'2',SKU:'BU-IMPORT',Descripcion:'Equipo importado',IVA:'21',Tipo:'Bien de uso',Rubro:'Equipos','Acepta Stock Negativo':'No','Utiliza variantes':'No'},{__row:'3',SKU:'BU-STOCK',Descripcion:'Equipo con stock incorrecto',IVA:'21',Tipo:'Bien de uso','Stock Real':'1',Rubro:'Equipos','Acepta Stock Negativo':'No','Utiliza variantes':'No'},{__row:'4',SKU:'BU-TIPO',Descripcion:'Tipo incorrecto',IVA:'21',Tipo:'Otro',Rubro:'Equipos','Acepta Stock Negativo':'No','Utiliza variantes':'No'}],result=processImport(s,spec,rows,'Administración',true);assert.deepEqual(result.validRows,[2]);assert.equal(result.errors.length,2);assert.equal(s.products.find(p=>p.sku==='BU-IMPORT').kind,'Bien de uso');assert.ok(!s.products.some(p=>['BU-STOCK','BU-TIPO'].includes(p.sku)));validateState(s)
 })
 
 
@@ -2154,4 +2154,72 @@ test('local registration creates an isolated company and resumes the saved onboa
  assert.equal(resumed.settings.defaultVat,'0')
  assert.equal(resumed.settings.onboarding,true)
  assert.equal(state.settings.onboarding,false)
+})
+
+test('supplier invoice number shows its fiscal format and preserves optional text on internal purchases',()=>{
+ const {parseSupplierNumber,formatSupplierNumber}=supplierOriginalsModel
+ for(const letter of ['A','B','C']){
+  const value=formatSupplierNumber(letter,12,456)
+  assert.equal(value,`${letter}00012-00000456`)
+  assert.deepEqual(parseSupplierNumber(value.toLowerCase(),letter),{point:12,number:456})
+ }
+ assert.deepEqual(parseSupplierNumber('A0012-00000456','A'),{point:12,number:456})
+ for(const value of ['B00012-00000456','A00000-00000456','A99999-00000456','A00012-00000000','A12-456']){
+  assert.throws(()=>parseSupplierNumber(value,'A'),/número original/)
+ }
+ const state=fixture()
+ const supplier=state.parties.find(party=>party.side==='proveedor')
+ const purchase={side:'proveedor',partyId:supplier.id,letter:'X'}
+ const numbered=post(state,'factura',{...purchase,supplierReference:'  Remito local 4/b  '})
+ const automatic=post(state,'factura',purchase)
+ assert.equal(numbered.supplierReference,'Remito local 4/b')
+ assert.match(numbered.number,/^INT-FC-X-/)
+ assert.equal(Number(automatic.number.split('-').at(-1)),Number(numbered.number.split('-').at(-1))+1)
+ assert.equal(automatic.supplierReference,undefined)
+ assert.throws(()=>post(state,'factura',{supplierReference:'ABC',letter:'X'}),/número libre/)
+ validateState(state)
+})
+
+test('catalog templates mark mandatory cells and import complete rows with an optional grandchild',()=>{
+ const {importTemplateHeaders,normalizeImportHeaders,markedImportFields}=require(join(dir,'imports.js'))
+ const state=fixture(),articles=importSpecs.find(spec=>spec.id==='productos'),variants=importSpecs.find(spec=>spec.id==='variantes')
+ const headers=importTemplateHeaders(articles)
+ assert.deepEqual(headers.slice(0,4),['SKU Base (O)','Descripcion (O)','IVA','Rubro (O)'])
+ assert.ok(headers.includes('Stock Real'))
+ const normalized=normalizeImportHeaders(articles,[...headers,'Padre (O)'])
+ const required=markedImportFields(articles,[...headers,'Padre (O)'],normalized)
+ assert.deepEqual(required,['SKU','Descripcion','Rubro','Acepta Stock Negativo','Utiliza variantes','Padre'])
+ state.settings.defaultVat='10.5'
+ const catalog={Rubro:'Textil','Acepta Stock Negativo':'No','Utiliza variantes':'Sí'}
+ const products=processImport(state,articles,[
+  {...catalog,__row:'2',SKU:'BASE-CAT',Descripcion:'Artículo base',IVA:''},
+  {...catalog,__row:'3',SKU:'',Descripcion:'',IVA:'21'},
+  {...catalog,__row:'4',SKU:'FLAG-MALO',Descripcion:'Error booleano','Utiliza variantes':'Tal vez'},
+ ],'Administrador General',true)
+ assert.deepEqual(products.validRows,[2])
+ assert.deepEqual(products.errors.map(error=>[error.row,error.field]),[[3,'SKU'],[3,'Descripcion'],[4,'Utiliza variantes']])
+ assert.deepEqual(importTemplateHeaders(variants),['SKU Madre (O)','Hijo (O)','Nieto','Descripcion (O)','Codigo de Barras'])
+ const imported=processImport(state,variants,[
+  {__row:'2','SKU Madre':'BASE-CAT','SKU Hijo':'BASE-CAT-M',Descripcion:'Talle M'},
+  {__row:'3','SKU Madre':'BASE-CAT','SKU Hijo':'BASE-CAT-M','SKU Nieto':'BASE-CAT-M-N',Descripcion:'Talle M negro','Codigo de barras':'0012345','Atributo':'Color',Valor:'Negro'},
+  {__row:'4','SKU Madre':'NO-EXISTE','SKU Hijo':'NO-PERSISTE',Descripcion:'Madre inexistente'},
+  {__row:'5','SKU Madre':'BASE-CAT','SKU Hijo':'SIN-GUARDAR','SKU Nieto':'BASE-CAT',Descripcion:'Nieto inválido'},
+  {__row:'6',SKU:'BASE-CAT',Atributo:'Talle',Valor:'L'},
+  {__row:'7','SKU Madre':'BASE-CAT','SKU Hijo':'SIN-DESCRIPCION'},
+ ],'Administrador General',true)
+ assert.deepEqual(imported.validRows,[2,3,6])
+ assert.deepEqual(imported.errors.map(error=>[error.row,error.field]),[[4,'SKU Madre'],[5,'SKU Nieto'],[7,'Descripcion']])
+ const mother=state.products.find(product=>product.sku==='BASE-CAT')
+ const child=state.products.find(product=>product.sku==='BASE-CAT-M')
+ const grandchild=state.products.find(product=>product.sku==='BASE-CAT-M-N')
+ assert.equal(mother.tax,'10.5')
+ assert.equal(mother.variants,'Sí')
+ assert.equal(child.parent,mother.id)
+ assert.equal(child.name,'Talle M')
+ assert.equal(grandchild.parent,child.id)
+ assert.equal(grandchild.name,'Talle M negro')
+ assert.equal(grandchild.barcode,'0012345')
+ assert.ok(!state.products.some(product=>product.sku==='SIN-GUARDAR'||product.sku==='NO-PERSISTE'))
+ assert.ok(state.masters.variants.some(variant=>variant.productId===grandchild.id&&variant.value==='Negro'))
+ validateState(state)
 })

@@ -36,12 +36,14 @@ export function StoreProvider({children}:{children:ReactNode}) {
  const [companyId,setCompany]=useState(mode==='local'?savedLocalCompany:savedCompany)
  const [companies,setCompanies]=useState<CompanyChoice[]>(()=>mode==='local'?listLocalCompanies():[])
  const [initial]=useState(()=>mode==='local'?readLocalState(companyId):{data:initialState(),error:''})
- const [data,setData]=useState(initial.data),[error,setError]=useState(initial.error),[storedSession,setSession]=useState<Session|null>(()=>mode==='local'?readLocalSession(companyId):null),[remoteSession,setRemote]=useState<Session|null>(null),[branch,setBranch]=useState('all'),[notice,notify]=useState(''),[ready,setReady]=useState(mode==='local'),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0)
+ const [data,setData]=useState(initial.data),[error,setError]=useState(initial.error),[storedSession,setSession]=useState<Session|null>(()=>mode==='local'?readLocalSession(companyId):null),[remoteSession,setRemote]=useState<Session|null>(null),[branch,setBranch]=useState('all'),[notification,setNotification]=useState({message:'',duration:6000}),[ready,setReady]=useState(mode==='local'),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0)
  const companyRef=useRef(companyId)
  const epoch=useRef(0)
  const dataRef=useRef(data),revisionRef=useRef(0),csrfRef=useRef(''),pending=useRef(false),remoteRef=useRef<Session|null>(null)
  const currentUser=data.masters.users.find(u=>u.id===storedSession?.userId&&u.active)
  const session=mode==='server'?remoteSession:currentUser&&storedSession?{userId:currentUser.id,name:String(currentUser.name),role:currentUser.role as Session['role'],permissions:String(currentUser.permissions||'').split(',').map(p=>p.trim()).filter(Boolean)}:null
+ const notice=notification.message
+ const notify=useCallback((message:string,duration=6000)=>setNotification({message,duration}),[])
  const localOnboardingPending=mode==='local'&&Boolean(companyId&&data.settings.localRegistration&&!data.settings.onboarding)
  function accept(snapshot:Snapshot) {if(snapshot.company.id!==companyRef.current)throw new NetworkError(409,'La respuesta pertenece a otra empresa. Volvé a ingresar.');if(snapshot.revision<revisionRef.current)return;dataRef.current=snapshot.state;revisionRef.current=snapshot.revision;setData(snapshot.state);setRevision(snapshot.revision);csrfRef.current=snapshot.csrf;remoteRef.current=snapshot.signedOut?null:snapshot.session;setRemote(remoteRef.current);setError('')}
  async function api<T>(path:string,input?:unknown,retry=false,companyOverride?:string):Promise<T> {
@@ -78,7 +80,7 @@ export function StoreProvider({children}:{children:ReactNode}) {
   csrfRef.current='';remoteRef.current=null;setRemote(null);revisionRef.current=0;setRevision(0);setBranch('all');dataRef.current=initialState();setData(dataRef.current);setError('');notify('')
  }
  async function reload() {if(mode==='local'){const result=readLocalState(companyRef.current);dataRef.current=result.data;setData(result.data);setError(result.error);return}const generation=epoch.current;try{const snapshot=await api<Snapshot>('state');if(generation===epoch.current)accept(snapshot)}catch(e){if(generation!==epoch.current)return;if(e instanceof NetworkError&&e.status===401){setRemote(null);remoteRef.current=null;csrfRef.current=''}else setError('No se pudo actualizar la base del servidor. Los cambios requieren conexión.')}}
- useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>notify(''),6000);return()=>clearTimeout(timer)},[notice])
+ useEffect(()=>{if(!notification.message)return;const timer=setTimeout(()=>setNotification({message:'',duration:6000}),notification.duration);return()=>clearTimeout(timer)},[notification])
  useEffect(()=>{
   if(mode==='local'){
    const sync=(event:StorageEvent)=>{
@@ -158,7 +160,7 @@ export function StoreProvider({children}:{children:ReactNode}) {
   pending.current=true;setBusy(true)
   try{
    if(!ready||!session)throw new Error('Iniciá sesión para registrar operaciones.')
-   if(mode==='server'){const snapshot=await api<Snapshot>('commands',{revision:revisionRef.current,requestId:uid(),command},true);accept(snapshot);if(snapshot.documentId)onDocumentSaved?.(snapshot.documentId);notify('Operación guardada en el servidor.');return true}
+   if(mode==='server'){const snapshot=await api<Snapshot>('commands',{revision:revisionRef.current,requestId:uid(),command},true);accept(snapshot);if(snapshot.documentId)onDocumentSaved?.(snapshot.documentId);if(command.type==='document.create')notify('Operación generada con éxito',2000);else notify('Operación guardada en el servidor.');return true}
    if(error)throw new Error(error)
    if(localOnboardingPending&&command.type!=='users.save')throw new Error('Terminá la configuración inicial para registrar operaciones.')
    const key=localDataKey(companyRef.current),original=localStorage.getItem(key)
@@ -177,7 +179,8 @@ export function StoreProvider({children}:{children:ReactNode}) {
    next.audit.push({id:uid(),at:new Date().toISOString(),user:session.name,action:meta.action,detail:meta.detail})
    commit(next)
    if(meta.documentId)onDocumentSaved?.(meta.documentId)
-   notify(`${meta.action}: operación guardada.`)
+   if(command.type==='document.create')notify('Operación generada con éxito',2000)
+   else notify(`${meta.action}: operación guardada.`)
    return true
   }catch(e){if(e instanceof NetworkError&&[401,409].includes(e.status))await reload();notify(`Error: ${e instanceof Error?e.message:'No se pudo guardar.'}`);return false}
   finally{pending.current=false;setBusy(false)}

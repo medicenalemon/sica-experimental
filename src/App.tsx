@@ -15,7 +15,7 @@ import LoginPage from '@/pages/auth/LoginPage'
 import RegisterCompanyPage from '@/pages/auth/RegisterCompanyPage'
 import OnboardingPage from '@/pages/gestion/OnboardingPage'
 import PartiesPage from '@/pages/gestion/PartiesPage'
-import DocumentsPage from '@/pages/gestion/DocumentsPage'
+import DocumentsPage, { SalesInvoiceOutlet } from '@/pages/gestion/DocumentsPage'
 import MasterPage from '@/pages/gestion/MasterPage'
 import ReportsPage, { CurrentAccount, InventoryPage, AccountsSummary } from '@/pages/gestion/ReportsPage'
 import InventoryCostPage from '@/pages/gestion/InventoryCostPage'
@@ -58,7 +58,7 @@ import type { Kind, Side } from '@/domain/types'
 
 export default function App() {
  const operations:[string,Side,Kind][]=[
- ['/clientes/ventas','cliente','factura'],['/clientes/notas/credito','cliente','credito'],['/clientes/notas/debito','cliente','debito'],['/clientes/cobros','cliente','cobro'],['/clientes/pedidos','cliente','pedido'],['/clientes/remitos','cliente','remito'],
+ ['/clientes/notas/credito','cliente','credito'],['/clientes/notas/debito','cliente','debito'],['/clientes/cobros','cliente','cobro'],['/clientes/pedidos','cliente','pedido'],['/clientes/remitos','cliente','remito'],
  ['/proveedores/compras','proveedor','factura'],['/proveedores/notas/credito','proveedor','credito'],['/proveedores/notas/debito','proveedor','debito'],['/proveedores/pagos','proveedor','pago'],['/proveedores/ordenes','proveedor','orden-compra'],['/proveedores/remitos','proveedor','remito'],
  ]
  return <StoreProvider><BrowserRouter><Routes><Route element={<AuthLayout/>}><Route path="/login" element={<LoginPage/>}/><Route path="/registrarse" element={<RegisterCompanyPage/>}/></Route><Route element={<ProtectedRoute/>}><Route element={<AppLayout/>}>
@@ -69,7 +69,11 @@ export default function App() {
  <Route path={agendaRewardsPath} element={<AgendaRewardsPage/>}/>
  <Route path="/herramientas/agenda" element={<LegacyRoute to={agendaPath}/>}/>
  <Route path="/herramientas/ruleta-tareas" element={<LegacyRoute to={taskRoulettePath}/>}/>
- {(['cliente','proveedor'] as Side[]).map(side=>{const base=side==='cliente'?'/clientes':'/proveedores';return <Route key={side}><Route path={base} element={<PartiesPage side={side}/>}/><Route path={`${base}/alta`} element={<PartiesPage key={`${side}-form`} side={side} form/>}/><Route path={`${base}/cuenta-corriente`} element={<CurrentAccount side={side}/>}/><Route path={`${base}/notas`} element={<DocumentsPage side={side} kind="credito" notes/>}/></Route>})}
+ {(['cliente','proveedor'] as Side[]).map(side=>{const base=side==='cliente'?'/clientes':'/proveedores';return <Route key={side}><Route path={base} element={<PartiesPage side={side}/>}/><Route path={`${base}/alta`} element={<PartiesPage key={`${side}-form`} side={side} form/>}/><Route path={`${base}/cuenta-corriente`} element={<CurrentAccount key={side} side={side}/>}/><Route path={`${base}/notas`} element={<DocumentsPage side={side} kind="credito" notes/>}/></Route>})}
+ <Route path="/clientes/ventas" element={<SalesInvoiceOutlet/>}>
+  <Route index element={<DocumentsPage side="cliente" kind="factura"/>}/>
+  <Route path="factura" element={<DocumentsPage side="cliente" kind="factura" form/>}/>
+ </Route>
  {operations.map(([path,side,kind])=>['credito','debito'].includes(kind)?<Route key={path} path={path} element={<DocumentsPage side={side} kind={kind} form/>}/>:<Route key={path}><Route path={path} element={<DocumentsPage side={side} kind={kind}/>}/><Route path={`${path}/${kind==='factura'?'factura':'nuevo'}`} element={<DocumentsPage side={side} kind={kind} form/>}/></Route>)}
  {modules.filter(m=>m.key!=='ecommerce').map(m=><Route key={m.path} path={m.path} element={<MasterPage key={m.path} path={m.path}/>}/>)}
  <Route path="/proveedores/vendedores" element={<PartiesPage side="proveedor" sellers/>}/>

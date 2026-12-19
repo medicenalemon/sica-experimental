@@ -7,9 +7,10 @@ import { downloadBlob } from '@/domain/files'
 import { customerDocumentTitles } from '@/domain/statement-delivery'
 import type { Document, State } from '@/domain/types'
 
-export default function RegisteredInvoice({document,state}:{document:Document;state:State}) {
+export default function RegisteredInvoice({document,state,pdfTab}:{document:Document;state:State;pdfTab?:Window|null}) {
  const [source]=useState(()=>({document,state}))
- const downloaded=useRef(false)
+ const delivered=useRef(false)
+ const [openFailed,setOpenFailed]=useState(false)
  const load=useCallback(async()=>{
   const {commercialPdfFile}=await import('@/domain/commercial-pdf')
   return commercialPdfFile(source.state,source.document)
@@ -18,14 +19,34 @@ export default function RegisteredInvoice({document,state}:{document:Document;st
  const file=result?.file
 
  useEffect(()=>{
-  if(!file||downloaded.current)return
-  downloaded.current=true
-  downloadBlob(file.name,file.blob)
- },[file])
+  if(result?.error){pdfTab?.close();return}
+  if(!file||delivered.current)return
+  delivered.current=true
+  if(pdfTab===undefined){downloadBlob(file.name,file.blob);return}
+  if(!pdfTab||pdfTab.closed){setOpenFailed(true);return}
+  const url=URL.createObjectURL(file.blob)
+  try {
+   if(pdfTab.location.href!=='about:blank'){
+    URL.revokeObjectURL(url)
+    setOpenFailed(true)
+    return
+   }
+   pdfTab.location.replace(url)
+   const checkClosed=window.setInterval(()=>{
+    if(!pdfTab.closed)return
+    window.clearInterval(checkClosed)
+    URL.revokeObjectURL(url)
+   },5000)
+  } catch {
+   URL.revokeObjectURL(url)
+   setOpenFailed(true)
+  }
+ },[file,pdfTab,result?.error])
 
  const title=customerDocumentTitles[document.kind as keyof typeof customerDocumentTitles]
  return <Panel title={`${title} registrada · ${document.number}`}>
   {result?.error?<p role="alert">No se pudo generar el PDF. {result.error}</p>:!file&&<p role="status">Preparando PDF…</p>}
+  {openFailed&&<p role="status">No se abrió la pestaña. Usá Descargar PDF para guardar la factura.</p>}
   <div className="actions">
    <PdfDownload file={file}/>
    <InvoiceSendActions document={document} version="internal" file={file}/>

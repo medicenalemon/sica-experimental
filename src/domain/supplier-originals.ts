@@ -13,6 +13,15 @@ export function supplierOriginal(s:State,documentId:string){return records(s).fi
 export function supplierOriginalType(d:Pick<Document,'kind'|'letter'>){const base={A:0,B:5,C:10}[d.letter as 'A'|'B'|'C'],offset={factura:1,debito:2,credito:3}[d.kind as SupplierDocumentKind];if(base===undefined||!offset)throw new Error('Se identifican facturas y notas ordinarias A, B o C de proveedores.');return base+offset}
 export const supplierOriginalPath=(kind:SupplierDocumentKind)=>kind==='factura'?'/proveedores/compras':'/proveedores/notas'
 export const supplierOriginalLabel=(r:SupplierOriginal)=>`${String(r.preview.type).padStart(3,'0')} · ${String(r.preview.input.point).padStart(5,'0')}-${String(r.preview.input.number).padStart(8,'0')}`
+export const formatSupplierNumber=(letter:Document['letter'],point:number,number:number)=>
+ `${letter}${String(point).padStart(5,'0')}-${String(number).padStart(8,'0')}`
+export function parseSupplierNumber(value:string,letter:Document['letter']){
+ const parts=/^([ABC])(\d{4,5})-(\d{8})$/.exec(value.trim().toUpperCase())
+ if(!parts||parts[1]!==letter||Number(parts[2])===0||Number(parts[2])>99998||Number(parts[3])===0){
+  throw new Error(`Ingresá el número original como ${letter}00001-00000001, con un punto de venta entre 00001 y 99998.`)
+ }
+ return {point:Number(parts[2]),number:Number(parts[3])}
+}
 const text=(v:string,label:string,max:number)=>{if(typeof v!=='string'||!v.trim()||v.trim().length>max)throw new Error(`${label}: completá hasta ${max} caracteres.`);return v.trim()}
 const iso=(d:string)=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d))&&new Date(`${d}T12:00:00Z`).toISOString().slice(0,10)===d
 const cuit=(s:string)=>typeof s==='string'?s.replace(/[-\s]/g,''):''
@@ -26,7 +35,8 @@ export function previewSupplierOriginal(s:State,input:SupplierOriginalInput,hist
  const issuerCuit=cuit(input.issuerCuit),receiverCuit=cuit(input.receiverCuit)
  if(!validCuit(issuerCuit)||!validCuit(receiverCuit))throw new Error('Indicá CUIT válidos del proveedor emisor y de la empresa receptora.')
  if(!historical&&(![cuit(s.parties.find(p=>p.id===d.partyId)?.cuit||''),previous?.preview.input.issuerCuit].includes(issuerCuit)||![cuit(s.settings.cuit),previous?.preview.input.receiverCuit].includes(receiverCuit)))throw new Error('Los CUIT deben coincidir con el proveedor y la empresa configurados o con la identificación anterior conservada. Revisá sus datos registrales.')
- if(!Number.isSafeInteger(input.point)||input.point<1||input.point>99999||!Number.isSafeInteger(input.number)||input.number<1||input.number>99999999)throw new Error('Indicá punto de venta entre 1 y 99999 y número entre 1 y 99999999.')
+ const maxPoint=historical?99999:99998
+ if(!Number.isSafeInteger(input.point)||input.point<1||input.point>maxPoint||!Number.isSafeInteger(input.number)||input.number<1||input.number>99999999)throw new Error(`Indicá punto de venta entre 1 y ${maxPoint} y número entre 1 y 99999999.`)
  if(!['Sin consignar','CAE','CAEA','CAI'].includes(input.authorization)||typeof input.code!=='string'||typeof input.expires!=='string')throw new Error('Elegí el tipo de autorización del comprobante.')
  const code=input.code.trim(),expires=input.expires.trim()
  if(input.authorization==='Sin consignar'&&(code||expires)||input.authorization!=='Sin consignar'&&(!/^\d{14}$/.test(code)||/^0+$/.test(code))||expires&&(!iso(expires)||expires<d.date))throw new Error('Copiá el código de autorización de 14 dígitos y, si se informa, una fecha de vencimiento no anterior a la emisión. Sin consignar no lleva código ni vencimiento.')

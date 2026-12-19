@@ -10,6 +10,27 @@ export const categories = ['Alimentos y Bebidas', 'Electrónica y Tecnología', 
 export const costCenters = ['Gastos estructurales', 'Gastos de producción', 'Materias primas', 'Producto terminado', 'Servicios industriales', 'Gastos administrativos', 'Sueldos de producción', 'Sueldos de administración']
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Tucuman', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 export const money = (cents: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(cents / 100)
+
+const smallNumbers=['cero','uno','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce','trece','catorce','quince','dieciséis','diecisiete','dieciocho','diecinueve','veinte','veintiuno','veintidós','veintitrés','veinticuatro','veinticinco','veintiséis','veintisiete','veintiocho','veintinueve']
+const tens=['','','','treinta','cuarenta','cincuenta','sesenta','setenta','ochenta','noventa']
+const hundreds=['','ciento','doscientos','trescientos','cuatrocientos','quinientos','seiscientos','setecientos','ochocientos','novecientos']
+
+function integerWords(value:number):string {
+ if(value<30)return smallNumbers[value].replace(/veintiuno$/,'veintiún').replace(/uno$/,'un')
+ if(value<100)return tens[Math.floor(value/10)]+(value%10?` y ${integerWords(value%10)}`:'')
+ if(value===100)return 'cien'
+ if(value<1000)return hundreds[Math.floor(value/100)]+(value%100?` ${integerWords(value%100)}`:'')
+ const [scale,singular,plural]=value>=1e12?[1e12,'un billón','billones'] as const:value>=1e6?[1e6,'un millón','millones'] as const:[1e3,'mil','mil'] as const
+ const leading=Math.floor(value/scale),rest=value%scale
+ return (leading===1?singular:`${integerWords(leading)} ${plural}`)+(rest?` ${integerWords(rest)}`:'')
+}
+
+export function pesoAmountInWords(amount:number) {
+ const pesos=Math.floor(amount/100),centavos=amount%100
+ const units=pesos===1?'peso':pesos>=1e6&&pesos%1e6===0?'de pesos':'pesos'
+ return `${integerWords(pesos)} ${units}${centavos?` con ${integerWords(centavos)} ${centavos===1?'centavo':'centavos'}`:''}`
+}
+
 export const dateLabel = (date: string) => date ? date.slice(0, 10).split('-').reverse().join('/') : '—'
 const localDateTime=new Intl.DateTimeFormat('es-AR',{
   timeZone:'America/Argentina/Tucuman',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',

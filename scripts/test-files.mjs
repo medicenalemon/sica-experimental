@@ -244,6 +244,35 @@ test('internal invoice PDFs retain line items, totals and the end of long docume
  assert.ok(pdf.getNumberOfPages()>1)
  for(const label of ['COPIA INTERNA - SIN VALIDEZ FISCAL',document.number,'PRINT-0','PRINT-65','textil 66','Observación completa de la copia interna'])assert.ok(text.includes(label),label)
 })
+test('sales invoice PDFs print amounts in words and the VAT presentation for A, B, C and X',async()=>{
+ const {s,request,record}=printFixture('A',2)
+ const document=s.documents.find(item=>item.id===request.documentId)
+ document.lines[1].tax='10.5'
+ document.vat=6300
+ document.total=46300
+ const withRates=numberedRequest(buildFiscalRequest(s,document.id),record.number)
+ const fiscalA=pdfText((await buildFiscalPdf(withRates,record)).doc)
+ const internalA=pdfText(await buildCommercialPdf(s,document,receiptFonts))
+ for(const text of [fiscalA,internalA]){
+  assert.match(text,/Importe en letras:\s+cuatrocientos sesenta y tres pesos/i)
+  assert.match(text,/IVA 10,5\s*%\s*·\s*Base 200,00 ARS/)
+  assert.match(text,/IVA 21\s*%\s*·\s*Base 200,00 ARS/)
+ }
+ const b=printFixture('B'),c=printFixture('C')
+ const fiscalB=pdfText((await buildFiscalPdf(b.request,b.record)).doc)
+ assert.match(fiscalB,/Subtotal \(IVA incluido\)/)
+ assert.match(fiscalB,/IVA Contenido: 42,00 ARS/)
+ const fiscalC=pdfText((await buildFiscalPdf(c.request,c.record)).doc)
+ const base=c.s.documents.find(item=>item.id===c.request.documentId)
+ const internalX=pdfText(await buildCommercialPdf(c.s,{...base,letter:'X',fiscalStatus:'interno'},receiptFonts))
+ for(const text of [fiscalC,internalX]){
+  assert.match(text,/Importe en letras:\s+doscientos pesos/i)
+  assert.match(text,/IVA: Sin cargo/)
+  assert.doesNotMatch(text,/21\s*%|IVA Contenido/)
+ }
+ assert.match(internalX,/COPIA INTERNA - SIN VALIDEZ FISCAL/)
+ assert.match(internalX,/Sin QR fiscal/)
+})
 test('a pending sales invoice uses the selected example layout without a fiscal authorization',async()=>{
  const {s,request,record}=printFixture('A')
  const document=s.documents.find(d=>d.id===request.documentId)
@@ -336,4 +365,72 @@ test('receipt PDF paginates all long references and observations within page bou
 })
 test('receipt PDF rejects unsupported glyphs explicitly while retaining the complete original text in its model',async()=>{
  const f=receiptFileFixture(),model=receiptPrint.receiptPrintModel(f.state,f.receipt.id);model.document.observations='Texto original con símbolo 🧵 conservado';const before=structuredClone(model);await assert.rejects(()=>receiptPdf.buildReceiptPdf(model,receiptFonts),/no representa el carácter/);assert.deepEqual(model,before)
+})
+
+test('account exports include the legal name and SICA legend in XLSX and on each PDF page',async()=>{
+ const {accountReportTitle,accountReportFilename,accountStatementLegend}=await import(pathToFileURL(join(dir,'account-statements.mjs')).href)
+ const {default:ExcelJS}=await import('exceljs')
+ const rows=Array.from({length:85},(_,index)=>({'Comprobante':`PRUEBA-${index}`,'Saldo':'$ 33,25'}))
+ const title=accountReportTitle('Comercial Álvarez / Oeste SA'),identity={title,legend:accountStatementLegend}
+ assert.equal(accountReportFilename(title),'Cuenta Corriente (Comercial Álvarez Oeste SA)')
+ const bytes=await buildXlsx(rows,Object.keys(rows[0]),identity)
+ const workbook=new ExcelJS.Workbook()
+ await workbook.xlsx.load(bytes.buffer)
+ const worksheet=workbook.worksheets[0]
+ assert.equal(worksheet.getRow(rows.length+2).getCell(1).value,title)
+ assert.equal(worksheet.getRow(rows.length+3).getCell(1).value,accountStatementLegend)
+ const pdf=await buildPdf('Cuenta corriente',rows,identity)
+ assert.ok(pdf.getNumberOfPages()>1)
+ const pages=pdfText(pdf).split('\f').filter(Boolean)
+ assert.equal(pages.length,pdf.getNumberOfPages())
+ for(const page of pages){
+  assert.ok(page.includes(title))
+  assert.ok(page.includes(accountStatementLegend))
+ }
+})
+
+test('bundled catalog workbooks match the import contracts and accept complete rows from the original files',async()=>{
+ const {default:ExcelJS}=await import('exceljs')
+ const {importTemplateFile,markedImportFields,processImport}=await import(pathToFileURL(join(dir,'imports.mjs')).href)
+ const state=initialState()
+ for(const id of ['productos','variantes']){
+  const spec=importSpecs.find(item=>item.id===id)
+  const original=readFileSync(join('public','modelos-importacion',importTemplateFile(spec)))
+  const contents=await readXlsx(new File([original],importTemplateFile(spec)))
+  assert.deepEqual(contents.headers,importTemplateHeaders(spec))
+  assert.equal(contents.rows.length,0)
+  const workbook=new ExcelJS.Workbook()
+  await workbook.xlsx.load(original)
+  const sheet=workbook.worksheets[0]
+  if(id==='productos'){
+   const line=sheet.addRow(['BASE-01','Artículo de ensayo',0.105,'Textil','','000000047','2','3','','No','','','Sí'])
+   line.getCell(3).numFmt='0.0%'
+   sheet.addRow(['BASE-MAL','Falta rubro','',''])
+  }else{
+   sheet.addRow(['BASE-01','BASE-01-M','BASE-01-M-NEG','Variante negra','000000491'])
+   sheet.addRow(['BASE-01','BASE-01-XXL','','','001'])
+  }
+  const populated=await readXlsx(new File([await workbook.xlsx.writeBuffer()],importTemplateFile(spec)))
+  const headers=normalizeImportHeaders(spec,populated.headers)
+  const required=markedImportFields(spec,populated.headers,headers)
+  const rows=populated.rows.map(row=>Object.fromEntries([
+   ...headers.map((header,index)=>[header,row[populated.headers[index]]]),['__row',row.__row],
+  ]))
+  const outcome=processImport(state,spec,rows,'Administrador General',true,required)
+  assert.deepEqual(outcome.validRows,[2])
+  assert.ok(outcome.errors.every(error=>error.row===3))
+  assert.ok(outcome.errors.some(error=>error.field===(id==='productos'?'Rubro':'Descripcion')))
+ }
+ const mother=state.products.find(item=>item.sku==='BASE-01')
+ const child=state.products.find(item=>item.sku==='BASE-01-M')
+ const grandchild=state.products.find(item=>item.sku==='BASE-01-M-NEG')
+ assert.equal(mother.tax,'10.5')
+ assert.equal(mother.barcode,'000000047')
+ assert.equal(mother.variants,'Sí')
+ assert.equal(state.stockMoves.find(move=>move.productId===mother.id)?.quantity,3)
+ assert.equal(child.parent,mother.id)
+ assert.equal(grandchild.parent,child.id)
+ assert.equal(grandchild.name,'Variante negra')
+ assert.equal(grandchild.barcode,'000000491')
+ assert.equal(state.products.length,3)
 })

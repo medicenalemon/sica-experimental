@@ -26,6 +26,15 @@ export function accountStatement(state: State, side: Side, partyId: string, bran
 }
 
 export const accountStatementMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+export const accountStatementLegend = 'SICA Soluciones Integrales Contables Administrativas'
+
+export function accountReportTitle(partyName:string){
+ return `Cuenta Corriente (${partyName.trim()})`
+}
+
+export function accountReportFilename(title:string){
+ return Array.from(title.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim()).slice(0,150).join('')
+}
 
 export function accountStatementFilename(partyName: string) {
  const name=partyName.normalize('NFC').trim().replace(/[\\/:*?"<>|\s\u0000-\u001f]+/g,'_').replace(/^[._]+|[._]+$/g,'')
@@ -40,7 +49,9 @@ export async function buildAccountStatement(state: State, party: Party, branch =
   Cargo:charge/100, 'Cobro o crédito':payment/100, 'Saldo acumulado':balance/100, Aplicaciones:applications, Observaciones:document.observations,
  }))
  rows.push({Cliente:party.name,Fecha:'',Sucursal:'',Comprobante:'Saldo final',Tipo:'',Neto:0,IVA:0,Cargo:0,'Cobro o crédito':0,'Saldo acumulado':balance/100,Aplicaciones:'',Observaciones:''})
- return {filename:`${accountStatementFilename(party.name)}.xlsx`,bytes:await buildXlsx(rows)}
+ return {filename:`${accountStatementFilename(party.name)}.xlsx`,bytes:await buildXlsx(rows,undefined,{
+  title:accountReportTitle(party.name),legend:accountStatementLegend,
+ })}
 }
 
 export async function downloadAccountStatement(state: State, party: Party, branch = 'all') {

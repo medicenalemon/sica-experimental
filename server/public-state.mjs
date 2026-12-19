@@ -42,12 +42,16 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
    state.notePrintReferences=Object.fromEntries(state.documents.filter(d=>ids.has(d.id)).map(({id,number,date})=>[id,{number,date}]))
   }
   const needed=new Set(['branches','users'])
+  const productImport=allowed('/importaciones/productos'),variantImport=allowed('/importaciones/variantes')
+  if(productImport||variantImport)needed.add('products')
+  if(variantImport)needed.add('variants')
   if(allowed('/herramientas/notas'))needed.add('notes')
   if([agendaPath,agendaRewardsPath,taskRoulettePath].some(allowed))needed.add('agenda')
   for(const spec of modules)if(allowed(spec.path)){needed.add(spec.key);for(const f of spec.fields)if(f.source)needed.add(f.source)}
   const sides=new Set(readableDocuments.map(d=>d.side))
   for(const side of ['cliente','proveedor']){const base=side==='cliente'?'/clientes':'/proveedores';if(allowed(base)||['alta','ventas','compras','pedidos','ordenes','remitos','notas','cobros','pagos','cuenta-corriente'].some(p=>allowed(base+'/'+p)))sides.add(side)}
-  if(bulkAccountsReadable){sides.add('cliente');sides.add('proveedor')}
+  if(bulkAccountsReadable||allowed('/reportes/cuentas-corrientes')){sides.add('cliente');sides.add('proveedor')}
+  if(productImport)sides.add('proveedor')
   const commercial=sides.size>0
   const returnsReadable=allowed('/stock/devoluciones');if(returnsReadable){sides.add('cliente');sides.add('proveedor')}
   const reexpressionReadable=allowed('/contabilidad/moneda-cierre'),statementsReadable=allowed('/contabilidad/estados')||reexpressionReadable,fixedAssetReadable=allowed('/contabilidad/bienes-de-uso'),inventoryCostReadable=allowed('/contabilidad/inventario'),accountingCloseReadable=allowed('/contabilidad/cierres')||allowed('/contabilidad/cierre-resultados')||allowed('/contabilidad/apertura-ejercicio'),serviceReadable=allowed('/contabilidad/servicios-devengados'),revenueReadable=allowed('/contabilidad/ingresos-devengados'),revenueTaxReadable=allowed('/reportes/impositivos')||allowed('/finanzas/impuestos')||vatLedgerReadable

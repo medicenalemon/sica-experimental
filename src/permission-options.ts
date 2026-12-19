@@ -3,7 +3,6 @@ import {importSpecs} from '@/domain/imports'
 import {canAccess,encodeSelectedPermissions,hasSelectedPermissions,isAdministratorPath} from '@/domain/permissions'
 
 export const extraPermissionOptions:Record<string,string[][]>={
- '/proveedores':[['Cuenta corriente de proveedores','/proveedores/cuenta-corriente']],
  '/importaciones':[
   ['Gestionar importaciones','/importaciones/gestionar'],
   ['Historial de importaciones','/importaciones/historial'],

@@ -190,6 +190,7 @@ export function createDocument(state: State, input: Omit<Document,'id'|'number'|
  total?: number }, role: Role): Document {
   input={...input,accountOnly:false,payments:normalizeDocumentPayments(input.payments,input.kind)}
   assertDocumentInput(input)
+  if(input.supplierReference)input.supplierReference=input.supplierReference.trim()
  if(convertedSupplierServiceNote(state,input))throw new Error('La nota de un servicio incorporado a producción requiere una corrección vinculada de conversión; esa ampliación está pendiente.');
   const invoice = ['factura','credito','debito'].includes(input.kind)
   const receipt = ['cobro','pago'].includes(input.kind)

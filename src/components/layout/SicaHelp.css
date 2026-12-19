@@ -1,0 +1,144 @@
+.sica-help-trigger.tool-shortcut {
+ inline-size: calc(var(--tool-shortcut-size) * 2);
+ block-size: calc(var(--tool-shortcut-size) * 2);
+}
+
+.sica-help-trigger img {
+ object-fit: contain;
+ width: 49px;
+ height: 56px;
+}
+
+.sica-help-panel {
+ position: absolute;
+ inset-block-end: calc(100% + 12px);
+ inset-inline-end: 0;
+ display: flex;
+ flex-direction: column;
+ width: min(390px, calc(100vw - max(24px, env(safe-area-inset-right)) - 10px));
+ height: 394px;
+ max-height: calc(100dvh - 12px - 12px - 10px - 4 * var(--tool-shortcut-size) - 2 * var(--tool-shortcut-gap) - max(0px, env(safe-area-inset-bottom)));
+ border: 1px solid #f2d7af;
+ border-radius: 15px;
+ background: #fff;
+ color: #1e293b;
+ box-shadow: 0 14px 28px #0f172a29, 0 2px 5px #d8943924;
+ overflow: hidden;
+ outline: none;
+}
+
+.sica-help-header {
+ display: flex;
+ align-items: center;
+ gap: 12px;
+ min-height: 50px;
+ padding: 6px 14px;
+ background: #fff7ed;
+ border-bottom: 1px solid #f2d7af;
+ color: #913615;
+}
+
+.sica-help-header img { object-fit: contain; }
+.sica-help-header h2 { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.25; }
+.sica-help-header button {
+ display: grid;
+ place-items: center;
+ margin-inline-start: auto;
+ width: 32px;
+ height: 32px;
+ border: 0;
+ border-radius: 6px;
+ color: inherit;
+ background: transparent;
+ padding: 0;
+}
+.sica-help-header button:hover { background: #ffedd5; }
+
+.sica-help-messages {
+ flex: 1;
+ min-height: 0;
+ overflow-y: auto;
+ overscroll-behavior: contain;
+ padding: 14px;
+}
+
+.sica-help-message {
+ margin: 0;
+ border-radius: 13px;
+ background: #f0f3f8;
+ padding: 9px 11px;
+ font-size: 14px;
+ line-height: 21px;
+ overflow-wrap: anywhere;
+}
+.sica-help-message p { margin: 0; }
+.sica-help-message a {
+ display: block;
+ width: fit-content;
+ margin-block-start: 6px;
+ color: #9a3412;
+ font-weight: 650;
+ text-decoration: underline;
+}
+.sica-help-exchange { display: grid; gap: 8px; margin-block-start: 10px; }
+.sica-help-question { justify-self: end; max-width: 90%; background: #fff0e2; }
+.sica-help-suggestions {
+ display: flex;
+ flex-direction: column;
+ align-items: flex-start;
+ gap: 6px;
+ margin-block-start: 10px;
+}
+.sica-help-suggestions button {
+ padding: 6px 9px;
+ border: 1px solid #cbd5df;
+ border-radius: 7px;
+ background: #fff;
+ color: #334155;
+ font-size: 11px;
+ font-weight: 650;
+ line-height: 15px;
+ text-align: start;
+}
+.sica-help-suggestions button:hover { border-color: #f4b38e; background: #fff7ed; }
+
+.sica-help-form {
+ display: flex;
+ gap: 8px;
+ padding: 10px;
+ border-top: 1px solid #e3e7ec;
+}
+.sica-help-form input {
+ flex: 1;
+ min-width: 0;
+ height: 39px;
+ border: 1px solid #cbd5df;
+ border-radius: 8px;
+ padding: 0 10px;
+ font-size: 13px;
+ background: #fff;
+ color: #1e293b;
+}
+.sica-help-form button {
+ display: grid;
+ flex: 0 0 51px;
+ place-items: center;
+ padding: 0;
+ border: 0;
+ border-radius: 7px;
+ background: #c2410c;
+ color: #fff;
+}
+.sica-help-form button:disabled { background: #f5b691; color: #fff; opacity: 1; }
+.sica-help-panel :is(button, a, input):focus-visible { outline: 2px solid #b7430c; outline-offset: 2px; }
+
+@media (max-height: 460px) {
+ .sica-help-panel {
+  position: fixed;
+  inset-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom));
+  inset-inline-end: calc(max(24px, env(safe-area-inset-right)) + 6px + var(--tool-shortcut-size) * 2);
+  width: min(390px, calc(100vw - 44px - var(--tool-shortcut-size) * 2));
+  height: auto;
+  max-height: none;
+ }
+}

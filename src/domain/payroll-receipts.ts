@@ -1,7 +1,9 @@
-import { today, uid } from './constants'
+import { pesoAmountInWords, today, uid } from './constants'
 import { validCuit } from './engine'
 import { parseCashAmount } from './treasury-model'
 import type { Settings, State } from './types'
+
+export { pesoAmountInWords as payrollAmountInWords }
 
 export const payrollReceiptPath = '/contabilidad/recibos-de-sueldo'
 export const payrollDraftLabel = 'BORRADOR - SIN FIRMA NI CONSTANCIA DE PAGO'
@@ -121,26 +123,6 @@ function pricedLines(lines:PayrollLine[],automaticBase?:number) {
  })
 }
 
-const smallNumbers=['cero','uno','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce','trece','catorce','quince','dieciséis','diecisiete','dieciocho','diecinueve','veinte','veintiuno','veintidós','veintitrés','veinticuatro','veinticinco','veintiséis','veintisiete','veintiocho','veintinueve']
-const tens=['','','','treinta','cuarenta','cincuenta','sesenta','setenta','ochenta','noventa']
-const hundreds=['','ciento','doscientos','trescientos','cuatrocientos','quinientos','seiscientos','setecientos','ochocientos','novecientos']
-
-function integerWords(value:number):string {
- if(value<30)return smallNumbers[value].replace(/veintiuno$/,'veintiún').replace(/uno$/,'un')
- if(value<100)return tens[Math.floor(value/10)]+(value%10?` y ${integerWords(value%10)}`:'')
- if(value===100)return 'cien'
- if(value<1000)return hundreds[Math.floor(value/100)]+(value%100?` ${integerWords(value%100)}`:'')
- const [scale,singular,plural]=value>=1e12?[1e12,'un billón','billones'] as const:value>=1e6?[1e6,'un millón','millones'] as const:[1e3,'mil','mil'] as const
- const leading=Math.floor(value/scale),rest=value%scale
- return (leading===1?singular:`${integerWords(leading)} ${plural}`)+(rest?` ${integerWords(rest)}`:'')
-}
-
-export function payrollAmountInWords(amount:number) {
- const pesos=Math.floor(amount/100),centavos=amount%100
- const units=pesos===1?'peso':pesos>=1e6&&pesos%1e6===0?'de pesos':'pesos'
- return `${integerWords(pesos)} ${units}${centavos?` con ${integerWords(centavos)} ${centavos===1?'centavo':'centavos'}`:''}`
-}
-
 export function calculatePayroll(input:PayrollTemplateInput) {
  const earnings=pricedLines(input.earnings)
  const sum=(lines:ReturnType<typeof pricedLines>)=>safeTotal(lines.map(line=>line.amount??0))
@@ -157,7 +139,7 @@ export function payrollReceipt(input:PayrollTemplateInput,period:PayrollPeriod) 
  if(!totals.earnings.some(line=>line.amount!==null))throw new Error('Cargá al menos un haber para preparar el recibo.')
  if(totals.earnings.some(line=>line.rate&&line.amount===null))throw new Error('Completá la base de los haberes definidos por porcentaje.')
  if(totals.net<0)throw new Error('Las deducciones superan el bruto. Revisá los importes antes de preparar el recibo.')
- return {model,totals,netWords:payrollAmountInWords(totals.net),period:{
+ return {model,totals,netWords:pesoAmountInWords(totals.net),period:{
   month:monthField(period.month,'Período liquidado',true),paymentDate:dateField(period.paymentDate,'Fecha prevista de pago'),
   paymentPlace:field(period.paymentPlace,'Lugar de pago'),depositPeriod:monthField(period.depositPeriod,'Período del depósito previsional'),
   depositDate:dateField(period.depositDate,'Fecha del depósito previsional'),depositPlace:field(period.depositPlace,'Entidad o lugar del depósito'),

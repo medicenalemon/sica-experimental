@@ -154,7 +154,7 @@ export type Command =
  | {type:'payroll.template.save';template:PayrollTemplateInput;edit?:{id:string;version:number}}
  | {type:'accounts.map';map:Record<string,string>}
  | {type:'users.save';item:Master;password?:string}
- | {type:'import.run';specId:string;rows:Record<string,string>[];filename:string}
+ | {type:'import.run';specId:string;rows:Record<string,string>[];filename:string;markedFields?:string[]}
  | {type:'statements.preserve';statement:import('./financial-statements').StatementInput}
  | {type:'inventory.inflation';reconciliation:import('./inventory-inflation').InventoryInflationInput}
  | {type:'inventory.recovery';assessment:import('./inventory-recoverability').InventoryRecoveryInput}
@@ -365,7 +365,7 @@ export async function executeCommand(state:State,actor:Session,command:Command,s
    else if(!old)throw new Error('La contraseña es obligatoria para un nuevo usuario.')
    if(old)saveMaster(state,'users',item,actor.role);else state.masters.users.push(item);detail=String(item.username);break
   }
-  case 'import.run':{const spec=importSpecs.find(s=>s.id===command.specId);if(!spec||!Array.isArray(command.rows)||command.rows.length>5000)throw new Error('Importación inválida.');const result=processImport(state,spec,command.rows,actor.role,true);if(!result.validRows.length)throw new Error('No hay filas válidas para importar.');state.imports.push({id:uid(),at:new Date().toISOString(),name:command.filename,type:spec.name,total:command.rows.length,ok:result.validRows.length,errors:result.errors,user:actor.name});detail=command.filename;break}
+  case 'import.run':{const spec=importSpecs.find(s=>s.id===command.specId);if(!spec||!Array.isArray(command.rows)||command.rows.length>5000)throw new Error('Importación inválida.');const result=processImport(state,spec,command.rows,actor.role,true,command.markedFields);if(!result.validRows.length)throw new Error('No hay filas válidas para importar.');state.imports.push({id:uid(),at:new Date().toISOString(),name:command.filename,type:spec.name,total:command.rows.length,ok:result.validRows.length,errors:result.errors,user:actor.name});detail=command.filename;break}
   case 'sessions.revoke':throw new Error('La gestión de sesiones requiere el modo compartido con servidor.')
   case 'demo.load':requireAdmin(actor.role);loadTextileDemo(state);detail='Datos sintéticos';break
  }

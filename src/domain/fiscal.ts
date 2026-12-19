@@ -18,6 +18,7 @@ export interface FiscalRequest {
 }
 export interface FiscalRecord {environment:FiscalEnvironment;simulated?:true;state:'enviando'|'incierto'|'aprobado'|'rechazado'|'conflicto';point:number;type:number;number:number;cae?:string;expires?:string;messages:string[];updated:string;options?:FiscalOptions}
 const ivaIds:Record<string,number>={'0':3,'10.5':4,'21':5,'27':6,'5':8,'2.5':9}
+export const fiscalVatRate=(id:number)=>Object.keys(ivaIds).find(rate=>ivaIds[rate]===id)
 const conditions:Record<string,number>={'Responsable Inscripto':1,'Exento':4,'Consumidor Final':5,'Responsable Monotributo':6,'Liberado (Tierra del Fuego)':10}
 const types:Record<string,number>={'factura-A':1,'debito-A':2,'credito-A':3,'factura-B':6,'debito-B':7,'credito-B':8,'factura-C':11,'debito-C':12,'credito-C':13}
 const compact=(date:string)=>date.replaceAll('-','')

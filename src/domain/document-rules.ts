@@ -31,6 +31,11 @@ function envelope(d:Input|Document){
  assertDocumentSide(d)
  if(!calendar(d.date)||typeof d.due!=='string'||d.due&&(!calendar(d.due)||d.due<d.date))throw new Error('La fecha y el vencimiento deben ser fechas calendario válidas; el vencimiento no puede ser anterior.')
  if(!['A','B','C','X'].includes(d.letter)||typeof d.sourceId!=='string'||!Array.isArray(d.lines)||!Array.isArray(d.payments)||!Array.isArray(d.allocations))throw new Error('Revisá clase, origen y listas del comprobante.')
+ if(d.supplierReference!==undefined&&(d.side!=='proveedor'||d.kind!=='factura'||d.letter!=='X'||
+  typeof d.supplierReference!=='string'||!d.supplierReference.trim()||d.supplierReference.length>200||
+  Array.from(d.supplierReference).some(character=>character.charCodeAt(0)<32||character.charCodeAt(0)===127))){
+  throw new Error('El número libre debe tener hasta 200 caracteres y sólo corresponde a facturas X de proveedores.')
+ }
  if(receipt(d)&&d.lines.length)throw new Error('Cobros y pagos no admiten líneas de artículos o servicios.')
  if(!receipt(d)&&d.payments.length)throw new Error('Las formas de cobro o pago se registran en su recibo u orden de pago, no en este comprobante.')
  if(!['credito','cobro','pago'].includes(d.kind)&&!(d.kind==='saldo'&&typeof d.total==='number'&&d.total<0)&&d.allocations.length)throw new Error('Sólo una nota de crédito, cobro, pago o saldo inicial negativo puede aplicar su importe a cargos existentes.')

@@ -1,6 +1,7 @@
-import { dateLabel } from './constants'
+import { dateLabel, pesoAmountInWords } from './constants'
 import type { CommercialPrintContext } from './commercial-print-context'
 import { lineTotals } from './engine'
+import { fiscalVatRate } from './fiscal'
 import type { FiscalRecord, FiscalRequest } from './fiscal'
 import { fiscalPrintModel } from './fiscal-print'
 import { invoiceTemplateTheme } from './invoice-template'
@@ -12,17 +13,23 @@ import type { Document, Line } from './types'
 const amount=(n:number)=>new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100)
 const numeric=(n:number)=>new Intl.NumberFormat('es-AR',{maximumFractionDigits:6}).format(n)
 const printable=(s:unknown)=>Array.from(String(s??'').normalize('NFC'),c=>c<' '&&c!=='\n'?' ':c).join('').replace(/[→–—]/g,'-').replace(/[^\n\u0020-\u00ff]/g,'?')
+const percentage=(rate:string)=>`${numeric(Number(rate))} %`
+
 export async function buildFiscalPdf(request:FiscalRequest,record:FiscalRecord,template?:InvoiceTemplate,example=false) {
  const model=fiscalPrintModel(request,record)
  const {issuer,receiver,saleTerms}=request.snapshot,d=request.detail
  const production=record.environment==='produccion',simulation=production&&record.simulated===true
  const banner=example?'EJEMPLO DE FACTURA - SIN VALIDEZ FISCAL':production?(simulation?'SIMULACIÓN DE PRODUCCIÓN - SIN VALIDEZ FISCAL':'ORIGINAL - COMPROBANTE ELECTRÓNICO'):'HOMOLOGACIÓN - SIN VALIDEZ FISCAL'
- const totals:InvoiceLayout['totals']=request.letter==='A'?[['Neto gravado',d.ImpNeto],['Exento',d.ImpOpEx],['No gravado',d.ImpTotConc],['IVA',d.ImpIVA],['Otros tributos',d.ImpTrib]]:request.letter==='B'?[['Subtotal (IVA incluido)',d.ImpTotal-d.ImpTrib],['IVA contenido',d.ImpIVA],['Otros tributos',d.ImpTrib]]:[['Subtotal',d.ImpNeto],['Otros tributos',d.ImpTrib]]
+ const totals:InvoiceLayout['totals']=request.letter==='A'?[['Neto gravado',d.ImpNeto],['Exento',d.ImpOpEx],['No gravado',d.ImpTotConc],['Total IVA',d.ImpIVA],['Otros tributos',d.ImpTrib]]:request.letter==='B'?[['Subtotal (IVA incluido)',d.ImpTotal-d.ImpTrib],['IVA contenido',d.ImpIVA],['Otros tributos',d.ImpTrib]]:[['Subtotal',d.ImpNeto],['Otros tributos',d.ImpTrib]]
+ const vatBreakdown=request.letter==='A'?request.iva.map(item=>{
+  const rate=fiscalVatRate(item.Id)
+  return {label:rate===undefined?`IVA cód. ${item.Id}`:`IVA ${percentage(rate)}`,base:item.BaseImp,tax:item.Importe}
+ }):[]
  const doc=await renderInvoice({title:model.title,letter:request.letter,number:model.number,emission:model.emission,
   banner,code:record.type,
   issuer:`${issuer.name}\nCUIT: ${request.issuer} | ${issuer.iva}\nDomicilio: ${issuer.address||'No informado en la solicitud'}\nIngresos Brutos: ${issuer.iibbRegistration||'No informado en la solicitud original'}\nINICIO DE ACTIVIDADES: ${issuer.activityStart||'No informado en la solicitud original'}`,
   receiver:`${receiver.name}\nCUIT: ${d.DocNro} | ${receiver.iva}${receiver.iva==='Consumidor Final'?' | A CONSUMIDOR FINAL':''}\nDomicilio: ${receiver.address||'No informado en la solicitud'}`,
-  saleTerms,lines:model.lines,totals,total:d.ImpTotal,fiscal:{request,record,model,example}},template)
+  saleTerms,lines:model.lines,totals,vatBreakdown,total:d.ImpTotal,fiscal:{request,record,model,example}},template)
  doc.setProperties({title:`${example?'EJEMPLO':production?(simulation?'SIMULACION-PRODUCCION':'ORIGINAL'):'HOMOLOGACION'} ${model.title} ${request.letter} ${model.number}`,subject:production&&!simulation&&!example?'Comprobante electrónico con CAE conservado':'Prueba sin validez fiscal',author:'SICA'})
  return {doc,model}
 }
@@ -36,11 +43,26 @@ export async function buildInternalInvoicePdf(document:Document,context:Commerci
  const receiver=[party?.name||'Contraparte no disponible',[party?.cuit&&`CUIT: ${party.cuit}`,invoiceDetails?.partyIva].filter(Boolean).join(' | '),
   invoiceDetails?.partyAddress&&`Domicilio: ${invoiceDetails.partyAddress}`].filter(Boolean).join('\n')
  const pending=document.fiscalStatus==='pendiente'&&document.fiscal?.state!=='aprobado'&&!document.fiscalHistory?.some(record=>record.state==='aprobado')
- const totals:InvoiceLayout['totals']=letter==='B'?[['Subtotal (IVA incluido)',total-perceptions],['IVA contenido',vat],['Percepciones',perceptions]]:[['Neto',net],['IVA',vat],['Percepciones',perceptions]]
+ const lines=document.lines.map((line,index)=>({...line,
+  description:[lineSkus[index],line.description].filter(Boolean).join(' / '),...lineTotals(line,letter)}))
+ const exempt=lines.filter(line=>line.tax==='Exento').reduce((sum,line)=>sum+line.net,0)
+ const nonTaxable=lines.filter(line=>line.tax==='No gravado').reduce((sum,line)=>sum+line.net,0)
+ const totals:InvoiceLayout['totals']=letter==='A'
+  ?[['Neto gravado',net-exempt-nonTaxable],['Exento',exempt],['No gravado',nonTaxable],['Total IVA',vat],['Percepciones',perceptions]]
+  :letter==='B'?[['Subtotal (IVA incluido)',total-perceptions],['IVA contenido',vat],['Percepciones',perceptions]]
+   :[['Subtotal',net],['Percepciones',perceptions]]
+ const grouped=new Map<string,{base:number;tax:number}>()
+ if(letter==='A')for(const line of lines){
+  if(line.tax==='Exento'||line.tax==='No gravado')continue
+  const item=grouped.get(line.tax)??{base:0,tax:0}
+  item.base+=line.net
+  item.tax+=line.vat
+  grouped.set(line.tax,item)
+ }
+ const vatBreakdown=[...grouped].map(([rate,item])=>({label:`IVA ${percentage(rate)}`,...item}))
  const title=document.kind==='credito'?'Nota de crédito':document.kind==='debito'?'Nota de débito':'Factura'
  const doc=await renderInvoice({title,letter,number,emission:dateLabel(date),banner:'COPIA INTERNA - SIN VALIDEZ FISCAL',issuer,receiver,
-  saleTerms:invoiceDetails?.saleTerms,lines:document.lines.map((line,index)=>({...line,
-   description:[lineSkus[index],line.description].filter(Boolean).join(' / '),total:lineTotals(line,letter).total})),totals,total,
+  saleTerms:invoiceDetails?.saleTerms,lines,totals,vatBreakdown,total,
   internal:{pending,identityRecorded:!!document.taxIdentity,payments:document.payments.map(payment=>[payment.method,`${amount(payment.amount)} ARS`,payment.reference].filter(Boolean).join(' | ')),observations:document.observations,note}},template,fonts)
  doc.setProperties({title:`${title} ${number} - copia interna`,author:'SICA'})
  return doc
@@ -58,6 +80,7 @@ interface InvoiceLayout {
  saleTerms?: string
  lines: (Line & {total:number})[]
  totals: [string,number][]
+ vatBreakdown: {label:string;base:number;tax:number}[]
  total: number
  fiscal?: {request:FiscalRequest;record:FiscalRecord;model:ReturnType<typeof fiscalPrintModel>;example:boolean}
  internal?: {pending:boolean;identityRecorded:boolean;payments:string[];observations:string;note:{associated:string;applications:string[]}}
@@ -65,6 +88,7 @@ interface InvoiceLayout {
 
 async function renderInvoice(invoice:InvoiceLayout,template?:InvoiceTemplate,fonts?:ReceiptFonts) {
  const {title:documentTitle,letter,number,emission,banner,code,fiscal,internal}=invoice
+ const showVat=letter==='A'||letter==='B'
  const homologationNote=fiscal?.record.environment==='homologacion'&&documentTitle!=='Factura'
  const {model:design,fill,accent,onFill,tint}=invoiceTemplateTheme(template)
  const modern=design==='moderno',compact=design==='compacto',ink='#0f172a'
@@ -118,7 +142,9 @@ async function renderInvoice(invoice:InvoiceLayout,template?:InvoiceTemplate,fon
   if(detail.FchServDesde)section('PRESTACIÓN',`${detail.FchServDesde} a ${detail.FchServHasta} | Vencimiento del pago: ${detail.FchVtoPago}`)
   for(const a of associated)section('COMPROBANTE ASOCIADO',`Tipo ${a.Tipo} | Punto ${String(a.PtoVta).padStart(5,'0')} | Nº ${String(a.Nro).padStart(8,'0')} | CUIT ${a.Cuit}`)
  }
- const cols=[{title:internal?'SKU / descripción / unidad':'Descripción / unidad',w:70},{title:'Cant.',w:19},{title:letter==='B'?'P. bruto':'Precio',w:27},{title:'Desc. %',w:19},{title:'IVA',w:18},{title:'Total ARS',w:33}]
+ const cols=[{title:internal?'SKU / descripción / unidad':'Descripción / unidad',w:showVat?70:88},
+  {title:'Cant.',w:19},{title:letter==='B'?'P. bruto':letter==='A'?'P. neto':'Precio',w:27},{title:'Desc. %',w:19},
+  ...(showVat?[{title:'IVA',w:18}]:[]),{title:'Total ARS',w:33}]
  function tableHeader(){
   const height=compact?7:9
   doc.setFillColor(modern||white?fill:tint);doc.rect(margin,y-4,width,height,'F')
@@ -130,7 +156,8 @@ async function renderInvoice(invoice:InvoiceLayout,template?:InvoiceTemplate,fon
  if(invoice.lines.length){
   if(y+20>258)newPage();tableHeader()
   for(const l of invoice.lines){
-   const cells=[[l.description,l.unit].filter(Boolean).join(' / '),numeric(l.quantity),amount(l.price),numeric(l.discount),letter==='C'?'No discr.':`${l.tax}${['Exento','No gravado'].includes(l.tax)?'':' %'}`,amount(l.total)]
+   const cells=[[l.description,l.unit].filter(Boolean).join(' / '),numeric(l.quantity),amount(l.price),numeric(l.discount),
+    ...(showVat?[['Exento','No gravado'].includes(l.tax)?l.tax:percentage(l.tax)]:[]),amount(l.total)]
    const wrapped=cells.map((s,i)=>wrap(s,cols[i].w-3,8)),rows=Math.max(...wrapped.map(lines=>lines.length)),spacing=compact?3.5:5
    const height=rows*3.5+spacing
    if(!internal&&height>200)throw new Error('Una descripción es demasiado extensa para el PDF.')
@@ -150,15 +177,21 @@ async function renderInvoice(invoice:InvoiceLayout,template?:InvoiceTemplate,fon
    }
   }
  }
- const needed=invoice.totals.length*5+72+(fiscal?fiscal.request.iva.length*5+fiscal.request.tributes.length*9+(letter==='B'?27:0):0)
+ const words=`Importe en letras: ${pesoAmountInWords(invoice.total)}.`
+ const needed=(invoice.totals.length+invoice.vatBreakdown.length+Number(!showVat))*5+72+wrap(words,width,9).length*4+
+  (fiscal?fiscal.request.tributes.length*9+(letter==='B'?27:0):0)
  if(y+needed>265)newPage();y+=4
+ y+=text(words,margin,y,width,9)+4
  for(const [label,value] of invoice.totals){text(`${label}: ${amount(value)} ARS`,111,y,87,9);y+=5}
+ if(!showVat){text('IVA: Sin cargo',111,y,87,9);y+=5}
+ for(const {label,base,tax} of invoice.vatBreakdown){
+  y+=text(`${label} · Base ${amount(base)} ARS · Impuesto ${amount(tax)} ARS`,111,y,87,8)+2
+ }
  if(modern){doc.setFillColor(tint);doc.roundedRect(108,y-5,90,8,2,2,'F')}
  doc.setTextColor(accent);text(`TOTAL: ${amount(invoice.total)} ARS`,111,y,87,13,true);doc.setTextColor(ink);y+=9
  if(fiscal){
   const {request,record,model,example}=fiscal,d=request.detail
   const production=record.environment==='produccion',simulation=production&&record.simulated===true
-  if(letter==='A')for(const v of request.iva){text(`IVA cód. ${v.Id} | Base ${amount(v.BaseImp)} | Impuesto ${amount(v.Importe)} ARS`,margin,y,width,8);y+=5}
   for(const t of request.tributes){if(y+15>258)newPage();y+=text(`${t.Desc}: ${amount(t.Importe)} ARS (base ${amount(t.BaseImp)}; ${numeric(t.Alic)} %)`,margin,y,width,8)+4}
   if(letter==='B'){
    if(y+30>258)newPage();y+=3

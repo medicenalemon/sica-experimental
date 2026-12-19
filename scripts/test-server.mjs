@@ -1098,7 +1098,17 @@ test('supplier original identification is scoped, preserves purchases, seals cor
   current=instance.repository.read();assert.equal(current.state.documents.length,before.state.documents.length+1);assert.equal(current.state.entries.length,before.state.entries.length+1);assert.equal(model.supplierOriginal(current.state,current.state.documents.at(-1).id).preview.input.number,44)
   const forged=structuredClone(current.state);forged.supplierOriginals[1].preview.source.total++
   assert.equal((await call('restore',admin,{revision:current.revision,requestId:crypto.randomUUID(),command:{state:forged}})).status,400)
-  const reopened=await Repository.open({filename});try{reopened.verifyAudit();assert.deepEqual(reopened.read().state.supplierOriginals,current.state.supplierOriginals)}finally{await reopened.close()}
+  const internal=await invoke(operator,{type:'document.create',document:{...document,letter:'X',supplierReference:'Referencia local / 44'}})
+  assert.equal(internal.status,200)
+  const internalId=internal.json.documentId
+  assert.equal(internal.json.state.documents.find(d=>d.id===internalId)?.supplierReference,'Referencia local / 44')
+  const reopened=await Repository.open({filename})
+  try{
+   reopened.verifyAudit()
+   const persisted=reopened.read().state
+   assert.deepEqual(persisted.supplierOriginals,current.state.supplierOriginals)
+   assert.equal(persisted.documents.find(d=>d.id===internalId)?.supplierReference,'Referencia local / 44')
+  }finally{await reopened.close()}
  }finally{await new Promise(resolve=>instance.server.close(resolve));await instance.close()}
 })
 
