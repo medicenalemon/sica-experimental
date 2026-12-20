@@ -1,6 +1,22 @@
 # Selección de empresa en la instalación compartida
 
-El ingreso compartido muestra las empresas habilitadas por el operador de la instalación. Cada una tiene sus usuarios, permisos, sesiones, parámetros, ejercicio, comprobantes, stock, auditoría, recuperación y adaptador fiscal. Los códigos y nombres visibles provienen de la configuración del servidor; no se publican credenciales, archivos ni datos contables en el selector.
+El ingreso compartido muestra las empresas configuradas en el servidor y las creadas desde **Registrarse**. Cada una tiene sus usuarios, permisos, sesiones, parámetros, ejercicio, comprobantes, stock, auditoría, recuperación y adaptador fiscal. El selector publica únicamente el código y el nombre de cada empresa.
+
+## Registro y configuración inicial
+
+El alta en el servidor está habilitada por defecto. Para restringir una instalación a las empresas existentes, establecer `SICA_REGISTRATION_ENABLED=false` en el backend y reiniciarlo. Las empresas ya inscriptas siguen disponibles y pueden terminar su configuración. Esto no modifica el modo local del navegador.
+
+1. En **Registrarse**, completar la razón social, la condición frente al IVA y el CUIT válido, opcional para Consumidor Final. Indicar el nombre, usuario y contraseña del Administrador General. El nombre de la empresa se verá en el ingreso.
+2. Al pulsar **Crear empresa y comenzar**, SICA inicia una sesión de esa empresa. Elegir el rubro o escribir la actividad en **Otro** y confirmar el IVA predeterminado. IVA Exento e IVA 0 % son opciones distintas.
+3. Agregar los usuarios que correspondan con su perfil, permisos y adhesión a Recompensas. **Otro** permite cargar más usuarios. **Finalizar** habilita las operaciones y lleva a Inicio. Se puede finalizar con el administrador como único usuario.
+
+El servidor guarda cada paso confirmado y cada usuario guardado. Al ingresar desde otro equipo, seleccionar la empresa y usar las credenciales de su administrador para retomar el asistente. Los borradores sin guardar no se transfieren. Las empresas configuradas anteriormente conservan el asistente de parámetros que ya utilizaban.
+
+`GET /api/companies` informa si se admite el alta. `POST /api/register` requiere un origen permitido y el cliente web. El servidor genera el código y limita las solicitudes de alta por dirección. Controla nombres públicos duplicados y el CUIT de registro normalizado. La validación del CUIT comprueba su formato y dígito verificador, sin acreditar titularidad ante ARCA. El límite de la instalación es de 50 empresas entre configuradas y registradas.
+
+La empresa predeterminada aloja el directorio privado. Conservar su código, base y clave de auditoría. En PostgreSQL las nuevas empresas utilizan la misma base con un identificador y una clave de auditoría propios. En SQLite cada una se guarda en `<archivo-principal>.companies/<código>/data.sqlite` con su propia clave. Las empresas nuevas empiezan sin credenciales de ARCA ni integraciones comerciales de otra empresa.
+
+Para recuperar la instalación completa, restaurar el respaldo del servidor de la empresa predeterminada con su directorio y el respaldo independiente de cada empresa con su clave. La copia operativa JSON de una empresa solo contiene sus datos. Las sesiones del respaldo PostgreSQL se descartan al restaurarlo.
 
 ## Uso
 
@@ -43,4 +59,4 @@ Pasaron **68 pruebas HTTP** y la validación completa después de JSON, integrid
 
 El recorrido se conserva en `output/multi-company-browser-2026-10-13.txt`; hay capturas del selector y de Textil antes del cambio. La captura final no estuvo disponible en el navegador: la recuperación simultánea se verificó mediante el DOM y los datos persistentes. El informe reproducible es `output/verification-multi-company-2026-10-13.json`.
 
-Permanecen pendientes alta de empresas desde la interfaz, migración de bases que antes compartían archivo, consolidación contable, pruebas de carga y despliegue real, licencias y las demás ampliaciones del objetivo general.
+Permanecen pendientes la migración de bases que antes compartían archivo, consolidación contable, pruebas de carga y despliegue real, licencias y las demás ampliaciones del objetivo general.

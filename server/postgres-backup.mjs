@@ -6,6 +6,7 @@ import {syncFile,readAuditKey} from './backup-integrity.mjs'
 import {assertFiscalRows} from './fiscal-integrity.mjs'
 import {canonical,readTicket} from './fiscal-store.mjs'
 import {validateState} from '../.server/domain/validation.js'
+import {directoryPrefix,readDirectory,validateDirectory} from './company-registration.mjs'
 import {PostgresRepository} from './postgres-repository.mjs'
 
 export const pgExportTables={
@@ -22,6 +23,7 @@ export function validateCompanyBundle(bundle,key){
  const {company,tables}=bundle,revision=Number(company.revision),state=JSON.parse(company.state)
  if(!Number.isSafeInteger(revision)||revision<0||!Number.isSafeInteger(revision+1))throw new Error('Revisión de empresa inválida.')
  validateState(state)
+ if(bundle.directory!==undefined)validateDirectory(bundle.directory)
  for(const user of state.masters.users)if(!/^[a-f0-9]{64}$/i.test(String(user.passwordHash))||typeof user.salt!=='string'||!user.salt||!Number.isSafeInteger(Number(user.passwordIterations||150000))||Number(user.passwordIterations||150000)<150000||Number(user.passwordIterations||150000)>1000000)throw new Error('Credenciales de servidor inválidas en la copia.')
  for(const [table,columns] of Object.entries(pgExportTables)){
   if(!Array.isArray(tables[table]))throw new Error(`Falta la tabla de respaldo ${table}.`)
@@ -44,7 +46,9 @@ export async function exportPostgresCompany(repository){
   const company=(await repository.query('SELECT id,revision,state FROM companies WHERE id=$1',[repository.companyId])).rows[0],tables={}
   await repository.read();await repository.verifyAudit()
   for(const [table,columns] of Object.entries(pgExportTables))tables[table]=(await repository.query(`SELECT ${columns.join(',')} FROM ${table} WHERE company_id=$1${['audit','recovery'].includes(table)?' ORDER BY id':''}`,[repository.companyId])).rows
-  const bundle={version:1,createdAt:new Date().toISOString(),company,tables};validateCompanyBundle(bundle,repository.key);return bundle
+  // Only the selector directory is portable. Exclude integration tokens, locks and queues.
+  const directory=await readDirectory(repository)
+  const bundle={version:1,createdAt:new Date().toISOString(),company,tables,...(directory.length?{directory}:{})};validateCompanyBundle(bundle,repository.key);return bundle
  },{readOnly:true})
 }
 export async function backupPostgres(repository,directory){
@@ -75,6 +79,8 @@ export async function importPostgresCompany({bundle,key,databaseUrl,auditKeyFile
     if(table==='sessions')continue // Copied cookies never regain access.
     for(const row of bundle.tables[table])await repository.query(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map((_,i)=>'$'+(i+1)).join(',')})`,columns.map(column=>row[column]))
    }
+   for(const {id,label,taxKey} of bundle.directory??[])
+    await repository.query('INSERT INTO integration_records(company_id,key,value) VALUES($1,$2,$3)',[report.companyId,directoryPrefix+id,JSON.stringify({label,taxKey})])
    await repository.audit({id:randomUUID(),at:new Date().toISOString(),user:operator.trim(),action,detail:reason.trim(),revision:report.revision+1})
    await repository.query('UPDATE companies SET revision=revision+1 WHERE id=$1',[report.companyId])
    await repository.read();await repository.verifyAudit();await repository.assertFiscalState(JSON.parse(bundle.company.state))

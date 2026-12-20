@@ -5,7 +5,7 @@ import {edgeStorage} from './edge-storage.mjs'
 
 const equal=(left,right)=>timingSafeEqual(createHash('sha256').update(left).digest(),createHash('sha256').update(right).digest())
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
-export function createEdgeHandler({databaseUrl,url,secretKeys,sslCa,integrations,marketplaceCronSecret,prefix='/sica-api',createApp=createApplication,storage=edgeStorage({url,key:secretKeys[0]}),waitUntil}){
+export function createEdgeHandler({registrationEnabled=true,databaseUrl,url,secretKeys,sslCa,integrations,marketplaceCronSecret,prefix='/sica-api',createApp=createApplication,storage=edgeStorage({url,key:secretKeys[0]}),waitUntil}){
  let application,opening,configuration
  const configPath='configuration/sica.json'
  async function config(){if(configuration)return configuration;const bytes=await storage.get(configPath);if(!bytes)return null;configuration=JSON.parse(new TextDecoder().decode(bytes));return configuration}
@@ -15,7 +15,7 @@ export function createEdgeHandler({databaseUrl,url,secretKeys,sslCa,integrations
   opening=(async()=>{
    const settings=await config()
    if(!settings&&!adminPassword)throw new Error('Instalación pendiente.')
-   application=await createApp({backend:'postgres',databaseUrl,sslCa,poolSize:1,migrate:false,companyId:'sica',companyLabel:'SICA Experimental',adminPassword,auditKeyProvider:input=>storage.auditKey(input),fetchOnly:true,bearerSessions:true,origins:settings?.origins||[],integrations,marketplaceCronSecret,waitUntil,marketplaceBackup:repository=>storage.backup(repository,{daily:true}),arca:{mode:'disabled'},cloudBackup:repository=>storage.backup(repository)})
+   application=await createApp({registrationEnabled,backend:'postgres',databaseUrl,sslCa,poolSize:1,migrate:false,companyId:'sica',companyLabel:'SICA Experimental',adminPassword,auditKeyProvider:input=>storage.auditKey(input),fetchOnly:true,bearerSessions:true,origins:settings?.origins||[],integrations,marketplaceCronSecret,waitUntil,marketplaceBackup:repository=>storage.backup(repository,{daily:true}),arca:{mode:'disabled'},cloudBackup:repository=>storage.backup(repository)})
    return application
   })()
   try{return await opening}finally{opening=undefined}
@@ -57,7 +57,8 @@ export function createEdgeHandler({databaseUrl,url,secretKeys,sslCa,integrations
    // arbitrary forwarded-for chain when grouping login attempts.
    const response=await handleFetch(app,request,{prefix,remoteAddress:request.headers.get('x-real-ip')||'edge'})
    if(response.ok&&request.method==='POST'&&/\/(commands|restore)$/.test(path)){
-    const backup=storage.backup(app.repository,{daily:true}).catch(()=>console.error('SICA: falló el respaldo diario privado; se reintentará en la próxima escritura.'))
+    const id=path.match(/\/api\/company\/([a-z0-9_-]+)\//)?.[1]
+    const backup=storage.backup(id?app.repositories.get(id):app.repository,{daily:true}).catch(()=>console.error('SICA: falló el respaldo diario privado; se reintentará en la próxima escritura.'))
     if(waitUntil)waitUntil(backup);else await backup
    }
    return cors(response)

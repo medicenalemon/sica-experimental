@@ -15,15 +15,15 @@ export function edgeStorage({url,key,fetch:request=fetch}){
   if(response.status===409||String(result.statusCode)==='409'||result.error==='Duplicate')return false
   throw new Error('No se pudo escribir Storage privado.')
  }
- let backedUpDay=''
+ const backedUpDay=new Map()
  async function backup(repository,{daily=false}={}){
   const day=new Date().toISOString().slice(0,10),marker=`backups/${repository.companyId}/daily/${day}.json`
-  if(daily&&(backedUpDay===day||await get(marker))){backedUpDay=day;return {daily:true,alreadyStored:true}}
+  if(daily&&(backedUpDay.get(repository.companyId)===day||await get(marker))){backedUpDay.set(repository.companyId,day);return {daily:true,alreadyStored:true}}
   const payload=JSON.stringify(await exportPostgresCompany(repository)),signature=createHmac('sha256',repository.key).update('sica-postgres-backup:v1\n'+payload).digest('hex')
   const path=`backups/${repository.companyId}/${new Date().toISOString().replaceAll(':','-')}-${crypto.randomUUID()}.sica-pg.json`
   await put(path+'.audit-key',repository.key)
   await put(path,JSON.stringify({format:'sica-postgres-backup',version:1,payload,signature})+'\n','application/json')
-  if(daily){await put(marker,JSON.stringify({path,createdAt:new Date().toISOString()}),'application/json');backedUpDay=day}
+  if(daily){await put(marker,JSON.stringify({path,createdAt:new Date().toISOString()}),'application/json');backedUpDay.set(repository.companyId,day)}
   return {path,bucket:edgeBucket}
  }
  return {get,put,backup,async auditKey({existing,companyId}){

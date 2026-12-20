@@ -43,10 +43,41 @@ export class PostgresRepository {
    return repository
   }catch(error){await repository.close();throw error}
  }
- constructor({databaseUrl,companyId,auditKeyFile,connectionConfig,backupDirectory}){
+ constructor({databaseUrl,companyId,auditKeyFile,connectionConfig,backupDirectory,pool}){
   this.backend='postgres';this.companyId=companyId;this.databaseUrl=databaseUrl;this.auditKeyFile=resolve(auditKeyFile||`var/postgres/${companyId}.audit-key`);this.backupDirectory=resolve(backupDirectory||dirname(this.auditKeyFile)+'/backups');this.context=new AsyncLocalStorage()
+  if(pool){this.pool=pool;this.sharedPool=true;return}
   this.pool=new pg.Pool(connectionConfig)
   this.pool.on('error',()=>{}) // Active requests surface failures; do not log credentials.
+ }
+ // Companies created through the public form share the connection budget only.
+ // Their session queries, audit keys and transaction contexts stay independent.
+ async registeredRepository(companyId,existing,provider){
+  const repository=new PostgresRepository({databaseUrl:this.databaseUrl,companyId,pool:this.pool,
+   auditKeyFile:resolve(dirname(this.auditKeyFile),companyId+'.audit-key'),backupDirectory:this.backupDirectory})
+  repository.key=provider?Buffer.from(await provider({companyId,existing})):await repository.loadKey(existing)
+  if(repository.key.length!==32)throw new Error('La clave de auditoría debe contener 32 bytes.')
+  if(existing)await repository.transaction(async()=>{
+   const {state}=await repository.read()
+   validateState(state)
+   await repository.verifyAudit()
+   await repository.assertFiscalState(state)
+  },{readOnly:true})
+  return repository
+ }
+ async provisionCompany({companyId,state,provider,audit,credentials,directoryEntry,checkDirectory}){
+  // Lock the directory owner for the uniqueness check across workers. Use this
+  // transaction for every write, including login, even on a single-connection pool.
+  return this.transaction(async()=>{
+   await checkDirectory()
+   const repository=await this.registeredRepository(companyId,false,provider)
+   const auth=await repository.context.run(this.context.getStore(),async()=>{
+    await repository.query('INSERT INTO companies(id,revision,state) VALUES($1,0,$2)',[companyId,JSON.stringify(state)])
+    await repository.audit(audit)
+    return repository.login(...credentials)
+   })
+   await this.query('INSERT INTO integration_records(company_id,key,value) VALUES($1,$2,$3)',directoryEntry)
+   return {repository,auth}
+  })
  }
  async loadKey(existing,importKey){
   let bytes
@@ -120,7 +151,7 @@ export class PostgresRepository {
   const {state}=await this.read(),user=state.masters.users.find(u=>u.id===record.user_id&&u.active)
   if(!user||record.auth_hash!==digest(String(user.passwordHash))){await this.logout(token);throw new ApiError(401,'La sesión dejó de ser válida.')}
   if(Number(record.last_seen)<Date.now()-60000)await this.query('UPDATE sessions SET last_seen=$1 WHERE company_id=$2 AND token=$3',[Date.now(),this.companyId,record.token])
-  return {actor:this.actor(user),csrf:record.csrf}
+  return {actor:this.actor(user),csrf:record.csrf,setupPending:Boolean(state.settings.localRegistration&&!state.settings.onboarding)}
  }
  async limitLogin(username,ip){
   const now=Date.now()
@@ -180,6 +211,7 @@ export class PostgresRepository {
     return {actor,duplicate:true,documentId}
    }
    const current=await this.read();if(current.revision!==revision)throw new ApiError(409,'Los datos cambiaron en otra sesión. Actualizá y repetí la operación.')
+   if(current.state.settings.localRegistration&&!current.state.settings.onboarding&&(restore||command?.type==='sessions.revoke'))throw new ApiError(409,'Terminá la configuración inicial para registrar operaciones.')
    let next=structuredClone(current.state),meta
    if(restore){
     if(actor.role!=='Administrador General')throw new ApiError(403,'La restauración requiere Administrador General.')
@@ -227,5 +259,5 @@ export class PostgresRepository {
  }
  async backupState(actor){if(actor.role!=='Administrador General')throw new ApiError(403,'La copia completa requiere Administrador General.');return this.transaction(async()=>{const {state}=await this.read();state.audit=(await this.query('SELECT record FROM audit WHERE company_id=$1 ORDER BY id',[this.companyId])).rows.map(r=>JSON.parse(r.record));return state},{readOnly:true})}
  async backupFile(directory=this.backupDirectory){const {backupPostgres}=await import('./postgres-backup.mjs');return backupPostgres(this,directory)}
- async close(){await this.pool.end()}
+ async close(){if(!this.sharedPool)await this.pool.end()}
 }

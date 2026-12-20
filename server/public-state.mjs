@@ -15,6 +15,10 @@ import {payrollReceiptPath} from '../.server/domain/payroll-receipts.js'
 
 export function projectState({revision,state},actor,{auditRecords=()=>[],decorate=()=>{}}={}){const allowed=path=>canAccess(actor,path),admin=actor.role==='Administrador General'
   const now=Date.now()
+  if(!admin&&state.settings.localRegistration){
+   const {step}=state.settings.localRegistration
+   state.settings.localRegistration={step,phone:'',email:'',transport:'',seller:'',commission:null}
+  }
   delete state.recycleBinNeedsCleanup
   if(allowed(recycleBinPath)&&expiredRecycleEntriesForUser(state,actor,now))state.recycleBinNeedsCleanup=true
   if(state.recycleBin)state.recycleBin=publicRecycleEntries(state,actor,now)

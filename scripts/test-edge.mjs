@@ -78,5 +78,24 @@ test('Fetch runtime preserves SICA authentication, transactions, recovery and se
    assert.equal((await invoke('/api/logout',{method:'POST',body:{}})).status,200)
    assert.equal((await invoke('/api/state')).status,401)
   })
+  await t.test('Registered company resumes on a cold Edge instance with its own audit key and daily backup',async()=>{
+   const response=await invoke('/api/register',{method:'POST',authorize:false,withCsrf:false,body:{
+    name:'Prueba sucursal Edge',iva:'Consumidor Final',administrator:'Administrador',username:'admin',password:'Registro-Edge-QA-2026',
+   }})
+   assert.equal(response.status,201)
+   const created=await response.json(),id=created.company.id,base='/api/company/'+id
+   assert.notDeepEqual(objects.get('keys/'+id+'.audit-key'),objects.get('keys/sica.audit-key'))
+   assert.equal((await invoke(base+'/state')).status,401)
+   token=created.token;csrf=created.csrf
+   const command={type:'onboarding.advance',change:{step:'industry',industry:'Industria'}}
+   const saved=await invoke(base+'/commands',{method:'POST',body:{command,revision:created.revision,requestId:crypto.randomUUID()}})
+   assert.equal(saved.status,200)
+   assert.ok([...objects.keys()].some(path=>path.startsWith('backups/'+id+'/daily/')))
+   handler=createEdgeHandler(settings)
+   const resumed=await invoke(base+'/session')
+   assert.equal(resumed.status,200)
+   assert.equal((await resumed.json()).state.settings.localRegistration.step,'vat')
+   assert.equal((await invoke('/api/state')).status,401)
+  })
  }finally{for(const app of applications)await app.close().catch(()=>{});await pool.end();await cluster.stop()}
 })

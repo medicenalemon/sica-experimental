@@ -9,6 +9,7 @@ const databaseUrl=new URL(Deno.env.get('SICA_DATABASE_URL')||Deno.env.get('SUPAB
 // and hostname verification through the shared PostgreSQL connection builder.
 databaseUrl.searchParams.set('sslmode','verify-full')
 const handler=createEdgeHandler({
+ registrationEnabled:Deno.env.get('SICA_REGISTRATION_ENABLED')!=='false',
  databaseUrl:databaseUrl.href,
  url:Deno.env.get('SUPABASE_URL'),secretKeys:keys,
  sslCa:Deno.env.get('SICA_DATABASE_SSL_CA'),

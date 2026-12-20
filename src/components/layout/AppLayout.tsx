@@ -71,8 +71,8 @@ function AgendaBell() {
 export default function AppLayout() {
  const {pathname}=useLocation()
  useEffect(()=>{window.scrollTo({top:0,behavior:'instant'})},[pathname])
- const {data,session,branch,logout,notice,error,mode,busy,revision,companies,companyId}=useStore(),navigate=useNavigate()
- useInvoiceAssets(canAccess(session,'/clientes/ventas'))
+ const {data,session,branch,logout,notice,error,mode,busy,revision,companies,companyId,onboardingPending}=useStore(),navigate=useNavigate()
+ useInvoiceAssets(!onboardingPending&&canAccess(session,'/clientes/ventas'))
  const selectedBranch=data.masters.branches.find(item=>item.id===branch&&item.active)
  const showBranch=selectedBranch||data.masters.branches.filter(item=>item.active).length>1
  const uneditedZeros=useRef(new WeakSet<HTMLInputElement>())
@@ -115,9 +115,8 @@ export default function AppLayout() {
    <div className="environment-banner"><span className="status-dot"/>{mode==='server'?`Base compartida · Versión ${revision} · ${busy?'Guardando operación…':'Datos en el servidor'}`:'Entorno local · Datos guardados en este navegador'} · Consultá el estado fiscal de cada comprobante</div>
    {error&&<div className="hint error-banner" role="alert">{error}</div>}
    <Outlet/>
-   <ToolShortcuts/>
-   <AgendaRewardCelebration/>
-   {notice&&<div className={`toast ${notice.startsWith('Error:')?'error':''}`} role="status" aria-live="polite">{notice}</div>}
+   {!onboardingPending&&<><ToolShortcuts/><AgendaRewardCelebration/></>}
+   {notice&&<div className={`toast ${notice.startsWith('Error:')?'error':''}`} role="status" aria-live="polite" style={onboardingPending?{pointerEvents:'none',bottom:'auto',top:12}:undefined}>{notice}</div>}
   </main>
  </div>
 }

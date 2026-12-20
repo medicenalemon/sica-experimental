@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import type {FormEvent} from 'react'
-import {Link,Navigate,useNavigate} from 'react-router-dom'
+import {Link,Navigate} from 'react-router-dom'
 import {Field} from '@/components/gestion/UI'
 import SicaLogo from '@/components/shared/SicaLogo'
 import {newUserPasswordMin} from '@/domain/auth'
@@ -13,29 +13,27 @@ const empty:LocalCompanyRegistration={
 }
 
 export default function RegisterCompanyPage() {
- const {mode,session,busy,registerCompany}=useStore()
- const navigate=useNavigate()
+ const {mode,session,busy,ready,registrationEnabled,onboardingPending,registerCompany}=useStore()
  const [form,setForm]=useState(empty),[error,setError]=useState('')
- if(mode!=='local')return <Navigate to="/login" replace/>
- if(session)return <Navigate to="/onboarding" replace/>
+ if(!ready)return <p role="status">Conectando con SICA…</p>
+ if(session)return <Navigate to={onboardingPending?'/onboarding':'/'} replace/>
+ if(!registrationEnabled)return <Navigate to="/login" replace/>
  function change(key:keyof LocalCompanyRegistration,value:string){setForm(previous=>({...previous,[key]:value}))}
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault()
   setError('')
   try{
    await registerCompany(form)
-   navigate('/onboarding',{replace:true})
   }catch(error){setError(error instanceof Error?error.message:'No se pudo registrar la empresa.')}
  }
  return <div className="login-page company-registration">
   <header className="login-header">
    <SicaLogo background="light" className="login-logo"/>
-   <h2>Registrar una empresa de prueba</h2>
-   <p>La empresa y sus datos se guardan en este navegador.</p>
+   <h2>{mode==='local'?'Registrar una empresa de prueba':'Registrar una empresa'}</h2>
+   <p>{mode==='local'?'La empresa y sus datos se guardan en este navegador.':'El nombre de la empresa aparecerá en el selector de ingreso. Podés retomar la configuración con tu usuario de administrador.'}</p>
   </header>
   <form className="login-form" onSubmit={submit}>
-   {error&&<p className="auth-alert-error" role="alert">{error}</p>}
-   <fieldset>
+   <fieldset disabled={busy}>
     <legend>Datos de la empresa</legend>
     <div className="form-grid">
      <Field label="Nombre de la empresa o razón social *"><input required maxLength={160} value={form.name} onChange={event=>change('name',event.target.value)}/></Field>
@@ -52,7 +50,7 @@ export default function RegisterCompanyPage() {
      <Field label="Porcentaje de comisión"><input type="number" min={0} max={100} step="0.01" value={form.commission} onChange={event=>change('commission',event.target.value)}/></Field>
     </div>
    </fieldset>
-   <fieldset>
+   <fieldset disabled={busy}>
     <legend>Acceso del administrador</legend>
     <div className="form-grid">
      <Field label="Nombre del administrador *"><input required maxLength={120} value={form.administrator} onChange={event=>change('administrator',event.target.value)}/></Field>
@@ -60,8 +58,9 @@ export default function RegisterCompanyPage() {
      <Field label="Contraseña *" hint={`Al menos ${newUserPasswordMin} caracteres.`}><input type="password" required autoComplete="new-password" minLength={newUserPasswordMin} maxLength={1024} value={form.password} onChange={event=>change('password',event.target.value)}/></Field>
     </div>
    </fieldset>
+   {error&&<p className="auth-alert-error" role="alert">{error}</p>}
    <button className="btn-auth-submit" disabled={busy}>{busy?'Creando empresa…':'Crear empresa y comenzar'}</button>
-   <Link className="button secondary" to="/login">Volver al ingreso</Link>
+   {!busy&&<Link className="button secondary" to="/login">Volver al ingreso</Link>}
   </form>
  </div>
 }

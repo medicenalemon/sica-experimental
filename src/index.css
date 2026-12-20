@@ -2114,6 +2114,7 @@ button:focus-visible,a:focus-visible { outline:2px solid #f97316; outline-offset
 .permission-group-title { font-weight: 650; }
 
 .onboarding-progress {
+  margin-bottom: 18px;
   display: flex;
   flex-wrap: wrap;
   gap: 12px;

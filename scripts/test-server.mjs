@@ -919,7 +919,7 @@ test('multi-company HTTP scopes credentials, cookies, CSRF, permissions, replays
  const signIn=async(company,password)=>{const r=await call(company,'login',null,{username:'admin',password,remember:true,terminalName:'Ensayo multiempresa'});assert.equal(r.status,200);return {cookie:r.cookie.split(';')[0],csrf:r.json.csrf,snapshot:r.json,fullCookie:r.cookie}}
  const invoke=(company,auth,command,revision=instance.repositories.get(company).read().revision,requestId=crypto.randomUUID())=>call(company,'commands',auth,{revision,requestId,command})
  try{
-  const registry=await call(null,'companies');assert.deepEqual(registry.json,{defaultId:'textil',companies:configs.map(({id,label})=>({id,label}))});assert.equal(JSON.stringify(registry.json).includes('filename'),false);assert.equal(JSON.stringify(registry.json).includes('Password'),false)
+  const registry=await call(null,'companies');assert.deepEqual(registry.json,{defaultId:'textil',registrationEnabled:true,companies:configs.map(({id,label})=>({id,label}))});assert.equal(JSON.stringify(registry.json).includes('filename'),false);assert.equal(JSON.stringify(registry.json).includes('Password'),false)
   const a=await signIn('textil',configs[0].adminPassword),b=await signIn('servicios',configs[1].adminPassword)
   assert.equal(a.snapshot.company.id,'textil');assert.equal(b.snapshot.company.id,'servicios');assert.match(a.fullCookie,/Path=\/api;/);assert.match(b.fullCookie,/Path=\/api\/company\/servicios/);assert.notEqual(a.cookie.split('=')[0],b.cookie.split('=')[0]);assert.match(a.fullCookie,/HttpOnly; SameSite=Strict/)
   assert.equal((await call('servicios','login',null,{username:'admin',password:configs[0].adminPassword})).status,401)

@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { test, after } from 'node:test'
 if(!globalThis.crypto)globalThis.crypto=webcrypto
 const dir=mkdtempSync(join(tmpdir(),'sica-domain-'))
-for(const name of ['receipt-print','commercial-print-context','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','product-sku','files','account-statements','statement-delivery','contact-drafts','recycle-bin','recycle-operations','document-numbering','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','calculator','invoice-template','commands','local-company','auth','modules']) {
+for(const name of ['receipt-print','commercial-print-context','document-rules','tax-certificates','tax-evidence','tax-movements','tax-rules','vat-sales-ledger','vat-sales','fiscal','fiscal-print','fiscal-production','vat-ledger','vat-annual','vat-proration','vat-purchases','supplier-originals','account-applications','accounts-aging','card-disputes','types','constants','permissions','seed','engine','imports','ecommerce','product-sku','files','account-statements','statement-delivery','contact-drafts','recycle-bin','recycle-operations','document-numbering','payroll-receipts','demo','production','production-reservations','production-costs','production-inflation','production-inflation-reserves','production-recoverability','production-closing-model','production-cost-remeasurement','production-cost-corrections','production-correction-context','validation','combo-components','combos','stock-transfers','production-model','production-workflow','bank-reconciliation','bank-statement-csv','bank-catalog','fiscal-registration','treasury-model','cash-closings','production-schedule','inventory-costing','inventory-inflation','inventory-inflation-model','inventory-inflation-reserves','inventory-closing-model','inventory-recoverability','inventory-reserve-flow','stock-returns','inventory-receipts','inventory-dates','trial-balance','financial-statements','reexpression','reexpression-posting','service-accruals','revenue-accruals','journal-reversals','fixed-assets','asset-inflation-model','asset-inflation','asset-disposals','asset-impairments','accounting-close','year-end-close','exercise-calendar','exercise-opening','agenda','calculator','invoice-template','commands','onboarding','local-company','auth','modules']) {
  const source=readFileSync(resolve(`src/domain/${name}.ts`),'utf8')
  writeFileSync(join(dir,`${name}.js`),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)
 }
@@ -2374,4 +2374,105 @@ test('named imports respect type permissions, linked price lists require admin, 
  assert.equal(state.documents.at(-1).total,0)
  assert.equal(state.documents.at(-1).lines[0].tax,state.products.find(item=>item.sku===order.SKU).tax)
  validateState(state)
+})
+
+test('registered companies validate public inputs, isolate their first administrator and retain no bootstrap login',async()=>{
+ const {createRegisteredCompany}=require(join(dir,'local-company.js'))
+ const input={name:'  Servicios del Norte  ',iva:'Consumidor Final',administrator:'  Ana  ',username:'admin',password:'Solo para la prueba'}
+ for(const invalid of [null,[],{}, {...input,name:' '},{...input,name:'x'.repeat(161)},{...input,phone:123},
+  {...input,email:'sin-arroba'},{...input,administrator:''},{...input,username:'x'.repeat(101)},
+  {...input,password:'corta'},{...input,password:' '.repeat(16)},{...input,password:'a'.repeat(1025)},
+  {...input,iva:'Responsable Inscripto'},{...input,cuit:'---'},{...input,cuit:'12345678900'},
+  {...input,commission:'101'},{...input,commission:'-0.1'},{...input,commission:'0x10'},
+  {...input,industry:'omitir el paso'},{...input,role:'Administrador General'},{...input,companyId:'sica'},
+  {...input,settings:{onboarding:true}},{...input,username:'ana\nqa'}])await assert.rejects(createRegisteredCompany(invalid))
+ const a=await createRegisteredCompany(input),b=await createRegisteredCompany({...input,name:'Razón social B',iva:'Exento',cuit:'20-12345678-6'})
+ assert.equal(a.settings.name,'Servicios del Norte')
+ assert.equal(a.settings.localRegistration.commission,null)
+ assert.equal(b.settings.cuit,'20123456786')
+ assert.equal(b.settings.defaultVat,'Exento')
+ for(const s of [a,b]){
+  const [admin]=s.masters.users
+  assert.equal(s.masters.users.length,1)
+  assert.equal(admin.username,'admin')
+  assert.equal(admin.name,'Ana')
+  assert.equal(admin.role,'Administrador General')
+  assert.ok(admin.active&&admin.passwordHash)
+  assert.notEqual(admin.id,'admin')
+  assert.ok(!JSON.stringify(s).includes(input.password))
+  assert.deepEqual([s.parties,s.products,s.documents,s.entries,s.masters.agenda],[[],[],[],[],[]])
+  validateState(s)
+ }
+ assert.notEqual(a.masters.users[0].id,b.masters.users[0].id)
+ assert.notEqual(a.masters.users[0].passwordHash,b.masters.users[0].passwordHash)
+})
+
+test('onboarding commands enforce administrator-only ordered steps, resume safely and allow only new users before completion',async()=>{
+ const {createRegisteredCompany}=require(join(dir,'local-company.js'))
+ const input={name:'Servicios',iva:'Consumidor Final',administrator:'Ana',username:'admin',password:'Solo para la prueba'}
+ let state=await createRegisteredCompany(input)
+ const admin={userId:state.masters.users[0].id,name:'Ana',role:'Administrador General',permissions:[]}
+ const next=change=>({type:'onboarding.advance',change})
+ const user={type:'users.save',item:{id:'ventas',name:'Andrea',username:'andrea',role:'Personalizado',permissions:'seleccion,/clientes',active:true,rewardsEnabled:true},password:'clave ficticia'}
+ const reject=async(command,actor=admin)=>{
+  const before=structuredClone(state)
+  await assert.rejects(executeCommand(state,actor,command))
+  assert.deepEqual(state,before)
+ }
+ const advance=async change=>{
+  const meta=await executeCommand(state,admin,next(change))
+  assert.equal(meta.path,'/onboarding')
+  assert.match(meta.action,/Configuración inicial/)
+  assert.ok(meta.detail)
+  state=JSON.parse(JSON.stringify(state))
+  validateState(state)
+ }
+ const other={name:'Andrea',userId:'ventas',role:'Personalizado',permissions:['/onboarding']}
+ await reject({type:'demo.load'})
+ await reject({type:'settings.save',settings:{...state.settings,onboarding:true}})
+ await reject(user)
+ const industry={step:'industry',industry:'  Metalúrgica  '}
+ await reject(next(industry),other)
+ for(const change of [undefined,{step:'users'},{step:'industry',industry:''},{...industry,industry:17},
+  {...industry,industry:'a'.repeat(121)},{...industry,onboarding:true}])await reject(next(change))
+ await advance(industry)
+ assert.equal(state.settings.industry,'Metalúrgica')
+ assert.equal(state.settings.localRegistration.step,'vat')
+ await reject(next(industry))
+ await reject(next({step:'vat',defaultVat:'42'}))
+ await reject(user)
+ await advance({step:'vat',defaultVat:'Exento'})
+ assert.equal(state.settings.defaultVat,'Exento')
+ assert.equal(state.settings.localRegistration.step,'users')
+ await reject({...user,item:{...user.item,id:admin.userId}})
+ await reject({...user,item:{...user.item,active:false}})
+ await reject({...user,item:{...user.item,username:'ADMIN'}})
+ await reject(user,other)
+ await executeCommand(state,admin,user)
+ state=JSON.parse(JSON.stringify(state))
+ validateState(state)
+ assert.equal(state.masters.users[1].rewardsEnabled,true)
+ assert.equal(state.masters.users[1].permissions,'seleccion,/clientes')
+ assert.equal(state.settings.onboarding,false)
+ await reject(user)
+ await reject(next({step:'users'}),other)
+ await reject(next({step:'users',password:'no'}))
+ await reject({type:'settings.save',settings:state.settings})
+ await advance({step:'users'})
+ assert.equal(state.settings.onboarding,true)
+ await reject(next({step:'users'}))
+ await executeCommand(state,admin,{type:'settings.save',settings:{...state.settings,name:'Servicios II',localRegistration:undefined}})
+ assert.equal(state.settings.name,'Servicios II')
+ assert.equal(state.settings.localRegistration.step,'users')
+ validateState(state)
+ for(const registration of [null,{...state.settings.localRegistration,step:'vat'},{...state.settings.localRegistration,password:'no'},{...state.settings.localRegistration,commission:-1}]){
+  const altered=structuredClone(state)
+  altered.settings.localRegistration=registration
+  assert.throws(()=>validateState(altered),/configuración inicial/)
+ }
+ state=initialState()
+ await reject(next(industry))
+ await executeCommand(state,admin,{type:'settings.save',settings:state.settings})
+ assert.equal(state.settings.onboarding,true)
+ assert.equal(state.settings.localRegistration,undefined)
 })

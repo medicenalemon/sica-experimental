@@ -7,6 +7,7 @@ import {PermissionFields} from '@/components/gestion/PermissionFields'
 import {roles,taxRates,uid} from '@/domain/constants'
 import {newUserPasswordMin} from '@/domain/auth'
 import type {Role} from '@/domain/types'
+import type {LocalSetupChange} from '@/domain/local-company'
 import {encodeSelectedPermissions} from '@/domain/permissions'
 import {useStore} from '@/state/context'
 import SettingsPage from './SettingsPage'
@@ -19,45 +20,48 @@ const steps=[['industry','Tipo de empresa'],['vat','IVA por defecto'],['users','
 const vatLabel=(vat:string)=>vat==='Exento'?'IVA Exento':vat==='No gravado'?'No gravado':`IVA ${vat.replace('.',',')} %`
 
 export default function OnboardingPage() {
- const {data,mode,localOnboardingPending}=useStore()
- if(mode==='local'&&data.settings.localRegistration){
-  if(!localOnboardingPending)return <Navigate to="/" replace/>
-  return <CompanySetup key={data.settings.localRegistration.step}/>
+ const {data,onboardingPending,companyId}=useStore()
+ if(data.settings.localRegistration){
+  if(!onboardingPending)return <Navigate to="/" replace/>
+  return <CompanySetup key={companyId+':'+data.settings.localRegistration.step}/>
  }
  return <SettingsPage onboarding/>
 }
 
 function CompanySetup() {
- const {data,session,busy,saveLocalSetup,logout}=useStore()
+ const {data,session,busy,transact,logout}=useStore()
  const navigate=useNavigate(),registration=data.settings.localRegistration!
  const [industry,setIndustry]=useState(''),[other,setOther]=useState(''),[vat,setVat]=useState(data.settings.defaultVat)
  const current=steps.findIndex(([step])=>step===registration.step)
+ function saveSetup(change:LocalSetupChange){
+  return transact('/onboarding','Configuración inicial',change.step,{type:'onboarding.advance',change})
+ }
  async function exit(){if(await logout())navigate('/login',{replace:true})}
  return <Page title="Configuración inicial" subtitle={data.settings.name} actions={<button className="button secondary" disabled={busy} onClick={()=>void exit()}>Cerrar sesión</button>}>
   {session?.role!=='Administrador General'?<p>El Administrador General debe completar la configuración inicial de esta empresa.</p>:<>
    <ol className="onboarding-progress" aria-label="Pasos de la configuración inicial">
     {steps.map(([id,label],index)=><li key={id} aria-current={index===current?'step':undefined}><span>{index+1}</span>{label}</li>)}
    </ol>
-   {registration.step==='industry'&&<form onSubmit={event=>{event.preventDefault();saveLocalSetup({step:'industry',industry:industry==='Otro'?other:industry})}}>
+   {registration.step==='industry'&&<form onSubmit={event=>{event.preventDefault();void saveSetup({step:'industry',industry:industry==='Otro'?other:industry})}}>
     <Panel title="Seleccioná el tipo de empresa">
      <div className="onboarding-activities">
-      {activities.map(([name,Icon])=><button key={name} type="button" aria-pressed={industry===name} className="onboarding-activity" onClick={()=>setIndustry(name)}>
+      {activities.map(([name,Icon])=><button key={name} type="button" disabled={busy} aria-pressed={industry===name} className="onboarding-activity" onClick={()=>setIndustry(name)}>
        <Icon size={30} aria-hidden="true"/><span>{name}</span>
       </button>)}
      </div>
      {industry==='Otro'&&<Field label="Actividad de la empresa *"><input required maxLength={120} value={other} onChange={event=>setOther(event.target.value)}/></Field>}
-     <div className="form-footer"><button className="button" disabled={!industry}>Continuar</button></div>
+     <div className="form-footer"><button className="button" disabled={busy||!industry||industry==='Otro'&&!other.trim()}>Continuar</button></div>
     </Panel>
    </form>}
-   {registration.step==='vat'&&<form onSubmit={event=>{event.preventDefault();saveLocalSetup({step:'vat',defaultVat:vat})}}>
+   {registration.step==='vat'&&<form onSubmit={event=>{event.preventDefault();void saveSetup({step:'vat',defaultVat:vat})}}>
     <Panel title="Seleccioná el IVA por defecto">
      <div className="onboarding-vat">
-      {taxRates.map(rate=><label key={rate} className="checkbox-container"><input type="radio" name="iva" value={rate} checked={vat===rate} onChange={()=>setVat(rate)}/>{vatLabel(rate)}</label>)}
+      {taxRates.map(rate=><label key={rate} className="checkbox-container"><input type="radio" disabled={busy} name="iva" value={rate} checked={vat===rate} onChange={()=>setVat(rate)}/>{vatLabel(rate)}</label>)}
      </div>
-     <div className="form-footer"><button className="button">Continuar</button></div>
+     <div className="form-footer"><button className="button" disabled={busy}>Continuar</button></div>
     </Panel>
    </form>}
-   {registration.step==='users'&&<SetupUsers onFinish={()=>{if(saveLocalSetup({step:'users'}))navigate('/',{replace:true})}}/>}
+   {registration.step==='users'&&<SetupUsers onFinish={()=>void saveSetup({step:'users'})}/>}
   </>}
  </Page>
 }

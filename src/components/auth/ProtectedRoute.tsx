@@ -3,10 +3,10 @@ import { useStore } from '@/state/context'
 import { permissionGroups } from '@/permission-options'
 import { canAccess } from '@/domain/permissions'
 export default function ProtectedRoute() {
- const {session,ready,localOnboardingPending,logout}=useStore(),location=useLocation()
+ const {session,ready,onboardingPending,logout}=useStore(),location=useLocation()
  if(!ready)return <div className="access-denied" role="status">Conectando con SICA…</div>
  if(!session)return <Navigate to="/login" replace state={{from:`${location.pathname}${location.search}${location.hash}`}}/>
- if(localOnboardingPending){
+ if(onboardingPending){
   return location.pathname==='/onboarding'?<Outlet/>:<Navigate to="/onboarding" replace/>
  }
  if(!canAccess(session,location.pathname)){

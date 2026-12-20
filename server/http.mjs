@@ -4,6 +4,7 @@ import {canAccess} from '../.server/domain/permissions.js'
 import {createHash,timingSafeEqual} from 'node:crypto'
 import {existsSync} from 'node:fs'
 import {companyOptions} from './companies.mjs'
+import {companyDirectory} from './company-registration.mjs'
 import { FiscalService } from './fiscal-service.mjs'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
@@ -20,21 +21,39 @@ const repositoryError=error=>typeof error?.code==='string'&&(/^[0-9A-Z]{5}$/.tes
 export async function createApplication(options={}) {
  const {companies,defaultId}=companyOptions(options),contexts=new Map(),origins=new Set(options.origins||['http://127.0.0.1:3001','http://localhost:3001','http://127.0.0.1:5174','http://localhost:5174']),secureCookie=Boolean(options.secureCookie),root=resolve(options.staticRoot||'dist')
  if(companies.length>1)for(const c of companies)if(c.filename&&existsSync(c.filename)){const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(c.filename,{readOnly:true});try{if(db.prepare("SELECT name FROM sqlite_master WHERE name='companies'").get()){const ids=db.prepare('SELECT id FROM companies').all();if(ids.length&&(ids.length!==1||ids[0].id!==c.id))throw new Error('La instalación multiempresa requiere un archivo exclusivo por empresa. Separá las bases antes de habilitar el selector.')}}finally{db.close()}}
+ const repositories=new Map(),opening=new Map(),registrationEnabled=options.registrationEnabled!==false
+ function attach({id,label,arca,arcaClient},repository){
+  const fiscal=new FiscalService(repository,arca||{mode:'disabled'},{client:arcaClient})
+  const integrations=options.integrations?.[id]
+  const statements=statementDelivery(repository,integrations?.statements,options.integrationFetch)
+  const marketplace=marketplaceSync(repository,integrations?.marketplace,options.integrationFetch,options.marketplaceBackup??options.dailyCloudBackup)
+  contexts.set(id,{repository,fiscal,statements,marketplace,label})
+  repositories.set(id,repository)
+ }
  try{
   for(const company of companies){
    const repository=await openRepository(company)
    try{
     if(repository.backend!=='postgres'&&companies.length>1&&repository.db.prepare('SELECT COUNT(*) AS count FROM companies').get().count!==1)throw new Error('La instalación multiempresa requiere un archivo exclusivo por empresa. Separá las bases antes de habilitar el selector.')
-    const fiscal=new FiscalService(repository,company.arca||{mode:'disabled'},{client:company.arcaClient})
-    const integrations=options.integrations?.[company.id]
-    const statements=statementDelivery(repository,integrations?.statements,options.integrationFetch)
-    const marketplace=marketplaceSync(repository,integrations?.marketplace,options.integrationFetch,options.marketplaceBackup??options.dailyCloudBackup)
-    contexts.set(company.id,{repository,fiscal,statements,marketplace,label:company.label})
+    attach(company,repository)
    }catch(error){await repository.close();throw error}
   }
  }catch(error){
   for(const context of contexts.values())await context.repository.close()
   throw error
+ }
+ const directory=companyDirectory({primary:repositories.get(defaultId),
+  configured:companies.map(({id,label})=>({id,label,repository:repositories.get(id)})),
+  provider:companies.find(c=>c.id===defaultId).auditKeyProvider??options.auditKeyProvider})
+ async function loadCompany(id){
+  if(contexts.has(id))return
+  if(!opening.has(id))opening.set(id,(async()=>{
+   const company=await directory.open(id)
+   if(!company)throw new ApiError(404,'Empresa o recurso no disponible.')
+   if(contexts.has(id)){await company.repository.close();return}
+   try{attach({id,label:company.label},company.repository)}catch(error){await company.repository.close();throw error}
+  })().finally(()=>opening.delete(id)))
+  await opening.get(id)
  }
  const cookieName=id=>id===defaultId?'sica_session':`sica_session_${createHash('sha256').update(id).digest('hex').slice(0,24)}`
  const token=(req,id)=>{if(options.bearerSessions)return /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'')?.[1]||'';const match=(req.headers.cookie||'').match(new RegExp(`(?:^|;\\s*)${cookieName(id)}=([a-f0-9]{64})(?:;|$)`));return match?.[1]||''}
@@ -46,7 +65,7 @@ export async function createApplication(options={}) {
   return Promise.allSettled(runs)
  }
  function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value))}
- async function body(req){if(!String(req.headers['content-type']||'').startsWith('application/json'))throw new ApiError(415,'Se requiere JSON.');let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>20*1024*1024)throw new ApiError(413,'La operación supera 20 MB.');parts.push(chunk)}try{const value=JSON.parse(Buffer.concat(parts).toString('utf8'));if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();return value}catch{throw new ApiError(400,'JSON inválido.')}}
+ async function body(req,limit=20*1024*1024){if(!String(req.headers['content-type']||'').startsWith('application/json'))throw new ApiError(415,'Se requiere JSON.');let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw new ApiError(413,limit===20*1024*1024?'La operación supera 20 MB.':'Los datos de registro son demasiado extensos.');parts.push(chunk)}try{const value=JSON.parse(Buffer.concat(parts).toString('utf8'));if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();return value}catch{throw new ApiError(400,'JSON inválido.')}}
  const handler=async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY')
   const requestOrigin=req.headers.origin,originAllowed=Boolean(requestOrigin&&origins.has(requestOrigin))
@@ -58,10 +77,10 @@ export async function createApplication(options={}) {
   try{
    const url=new URL(req.url,'http://localhost'),rawPath=url.pathname
    let path=rawPath,companyId=defaultId
-   if(rawPath.startsWith('/api/company/')){const match=rawPath.match(/^\/api\/company\/([a-z0-9][a-z0-9_-]{0,63})(\/.*)$/);if(!match||!contexts.has(match[1]))throw new ApiError(404,'Empresa o recurso no disponible.');companyId=match[1];path='/api'+match[2]}
+   if(rawPath.startsWith('/api/company/')){const match=rawPath.match(/^\/api\/company\/([a-z0-9][a-z0-9_-]{0,63})(\/.*)$/);if(!match)throw new ApiError(404,'Empresa o recurso no disponible.');companyId=match[1];await loadCompany(companyId);path='/api'+match[2]}
    const {repository,fiscal,statements,marketplace}=contexts.get(companyId)
    if(path.startsWith('/api/')) {
-    if(req.method==='GET'&&rawPath==='/api/companies')return json(res,200,{defaultId,companies:companies.map(c=>({id:c.id,label:c.label}))})
+    if(req.method==='GET'&&rawPath==='/api/companies')return json(res,200,{defaultId,registrationEnabled,companies:[...companies,...await directory.list()].map(({id,label})=>({id,label}))})
     if(req.method==='GET'&&path==='/api/health'){if(repository.backend==='postgres')await repository.query('SELECT 1');return json(res,200,{ok:true,storage:repository.backend||'sqlite'})}
     if(req.method==='POST'&&rawPath==='/api/marketplace/cron'){
      const digest=value=>createHash('sha256').update(value).digest()
@@ -77,9 +96,25 @@ export async function createApplication(options={}) {
     }
     if(!['GET','POST'].includes(req.method))throw new ApiError(405,'Método no permitido.')
     if(req.method==='POST'&&(!origins.has(req.headers.origin)||req.headers['x-sica-client']!=='web'))throw new ApiError(403,'Origen de la operación no autorizado.')
-    if(path==='/api/login'&&req.method==='POST'){const input=await body(req),auth=await repository.login(input.username,input.password,Boolean(input.remember),req.socket.remoteAddress||'',input.terminalName??'Navegador');if(!options.bearerSessions)res.setHeader('Set-Cookie',cookie(companyId,auth.token,input.remember?auth.duration:undefined));return json(res,200,snapshot(repository,{...await repository.publicState(auth.actor),csrf:auth.csrf,...(options.bearerSessions?{token:auth.token}:{})}))}
+    if(req.method==='POST'&&(rawPath==='/api/register'||path==='/api/login')){
+     const signup=rawPath==='/api/register',ip=req.socket.remoteAddress||''
+     if(signup&&!registrationEnabled)throw new ApiError(403,'El registro de empresas no está habilitado.')
+     const input=await body(req,signup?16384:undefined)
+     let target=repository,auth
+     if(signup){
+      const created=await directory.register(input,ip)
+      target=created.repository
+      auth=created.auth
+      attach({id:target.companyId,label:created.label},target)
+     }else auth=await target.login(input.username,input.password,Boolean(input.remember),ip,input.terminalName??'Navegador')
+     const result=snapshot(target,{...await target.publicState(auth.actor),csrf:auth.csrf,...(options.bearerSessions?{token:auth.token}:{})})
+     if(!options.bearerSessions)res.setHeader('Set-Cookie',cookie(target.companyId,auth.token,!signup&&input.remember?auth.duration:undefined))
+     return json(res,signup?201:200,result)
+    }
     const auth=await repository.auth(token(req,companyId))
     if(req.method==='POST'&&req.headers['x-sica-csrf']!==auth.csrf)throw new ApiError(403,'La sesión de la operación no coincide.')
+    if(auth.setupPending&&!['/api/session','/api/state','/api/logout','/api/commands'].includes(path))
+     throw new ApiError(409,'Terminá la configuración inicial para acceder a esta operación.')
     if(req.method==='GET'&&['/api/session','/api/state'].includes(path))return json(res,200,snapshot(repository,{...await repository.publicState(auth.actor),csrf:auth.csrf}))
     if(req.method==='GET'&&path==='/api/sessions')return json(res,200,await repository.activeSessions(token(req,companyId)))
     const recycleDetail=/^\/api\/recycle-bin\/([\w-]{1,128})$/.exec(path)
@@ -133,5 +168,5 @@ export async function createApplication(options={}) {
  timer?.unref()
  const server=options.fetchOnly?undefined:createServer(handler)
  if(server){server.requestTimeout=30000;server.headersTimeout=15000}
- return {server,handler,repository:contexts.get(defaultId).repository,repositories:new Map([...contexts].map(([id,c])=>[id,c.repository])),async backupFiles(){const results=await Promise.allSettled([...contexts].map(async([id,c])=>({companyId:id,filename:await c.repository.backupFile()})));if(results.some(r=>r.status==='rejected'))throw new AggregateError(results.filter(r=>r.status==='rejected').map(r=>r.reason),'No se pudieron completar todas las copias de empresas.');return results.map(r=>r.value)},async close(){clearInterval(timer);for(const c of contexts.values()){await Promise.allSettled([c.fiscal.queue,c.marketplace.close()]);await c.repository.close()}}}
+ return {server,handler,repository:contexts.get(defaultId).repository,repositories,async backupFiles(){const results=await Promise.allSettled([...companies,...await directory.list()].map(async({id})=>{await loadCompany(id);return {companyId:id,filename:await repositories.get(id).backupFile()}}));if(results.some(r=>r.status==='rejected'))throw new AggregateError(results.filter(r=>r.status==='rejected').map(r=>r.reason),'No se pudieron completar todas las copias de empresas.');return results.map(r=>r.value)},async close(){clearInterval(timer);for(const c of contexts.values()){await Promise.allSettled([c.fiscal.queue,c.marketplace.close()]);await c.repository.close()}}}
 }
