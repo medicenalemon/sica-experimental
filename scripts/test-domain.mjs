@@ -137,7 +137,7 @@ test('invoice creates receivable and balanced journal without stock movement',()
 test('partial collection applies to invoice and creates commission payable',()=>{const s=fixture(),invoice=post(s);post(s,'cobro',{letter:'X',lines:[],payments:[{method:'Efectivo',amount:10000,treasuryId:'caja-principal',reference:'RC'}],allocations:[{documentId:invoice.id,amount:10000}]});assert.equal(engine.outstanding(s,invoice),14200);assert.equal(engine.partyBalance(s,invoice.partyId),14200);assert.equal(s.treasuryMoves[0].amount,10000);assert.equal(s.masters.commissions[0].amount,300);assert.equal(engine.partyBalance(s,s.parties[0].id),300);balanced(s)})
 test('cash plus retention cancel gross debt while only cash enters treasury',()=>{const s=fixture(),invoice=post(s);post(s,'cobro',{letter:'X',lines:[],payments:[{method:'Efectivo',amount:22000,treasuryId:'caja-principal',reference:''},{method:'Retención',amount:2200,treasuryId:'',reference:'CERT-1',tax:'Ingresos Brutos',jurisdiction:'Tucumán'}],allocations:[{documentId:invoice.id,amount:24200}]});assert.equal(engine.partyBalance(s,invoice.partyId),0);assert.equal(s.treasuryMoves[0].amount,22000);balanced(s)})
 test('rejects overapplication and duplicate applications',()=>{const s=fixture(),d=post(s),receipt=input(s,'cobro',{letter:'X',lines:[],payments:[{method:'Efectivo',amount:30000,treasuryId:'caja-principal',reference:''}],allocations:[{documentId:d.id,amount:30000}]});assert.throws(()=>engine.createDocument(s,receipt,'Administrador General'),/supera/);assert.throws(()=>engine.createDocument(s,{...receipt,allocations:[{documentId:d.id,amount:10},{documentId:d.id,amount:10}]},'Administrador General'),/repetidos/)})
-test('order supports partial remits, prevents overdelivery, invoice does not move stock twice',()=>{const s=fixture(),order=post(s,'pedido',{letter:'X'}),p=s.products[2],before=engine.stock(s,p.id);const remit=post(s,'remito',{letter:'X',sourceId:order.id,lines:[{...order.lines[0],quantity:1}]});assert.equal(engine.remainingLines(s,order)[0].quantity,1);assert.equal(engine.stock(s,p.id),before-1);assert.throws(()=>post(s,'remito',{letter:'X',sourceId:order.id,lines:[{...order.lines[0],quantity:2}]}),/supera/);post(s,'factura',{sourceId:remit.id,lines:remit.lines});assert.equal(engine.stock(s,p.id),before-1);assert.throws(()=>post(s,'factura',{sourceId:remit.id,lines:remit.lines}),/ya fue facturado/);balanced(s)})
+test('order supports partial remits, prevents overdelivery, invoice does not move stock twice',()=>{const s=fixture(),order=post(s,'pedido',{letter:'X'}),p=s.products[2],before=engine.stock(s,p.id);const remit=post(s,'remito',{letter:'X',sourceId:order.id,lines:[{...order.lines[0],quantity:1}]});assert.equal(engine.remainingLines(s,order)[0].quantity,1);assert.equal(engine.stock(s,p.id),before-1);assert.throws(()=>post(s,'remito',{letter:'X',sourceId:order.id,lines:[{...order.lines[0],quantity:2}]}),/supera/);post(s,'factura',{sourceId:remit.id,lines:engine.salesInvoiceLines(s,remit,'A')});assert.equal(engine.stock(s,p.id),before-1);assert.throws(()=>post(s,'factura',{sourceId:remit.id,lines:remit.lines}),/ya fue facturado/);balanced(s)})
 test('negative stock and unauthorized manual adjustment are blocked',()=>{const s=fixture(),p=s.products[2];assert.throws(()=>post(s,'remito',{letter:'X',lines:[{...input(s).lines[0],quantity:1000}]}),/insuficiente/);assert.throws(()=>engine.adjustStock(s,'Administración',p.id,'principal',2,'Ajuste',today()),/Administrador/);assert.throws(()=>engine.adjustStock(s,'Administrador General',p.id,'principal',-1000,'Ajuste',today()),/negativo/)})
 test('credit note reduces current account and rejects overcrediting',()=>{const s=fixture(),d=post(s);post(s,'credito',{sourceId:d.id});assert.equal(engine.partyBalance(s,d.partyId),0);assert.equal(engine.outstanding(s,d),0);assert.throws(()=>post(s,'credito',{sourceId:d.id}),/superan/);balanced(s)})
 test('rejected cheque creates exactly one internal debit and restores debt',()=>{const s=fixture(),invoice=post(s);const c={id:uid(),number:'12345',amount:24200,issued:today(),due:today(),bank:'nacion',holder:'Titular prueba',type:'Terceros',partyId:invoice.partyId,branchId:'central',receiptId:'',status:'En cartera'};engine.saveCheque(s,c,'Administrador General');post(s,'cobro',{letter:'X',lines:[],payments:[{method:'Cheque',amount:24200,treasuryId:'',reference:'',chequeId:c.id}],allocations:[{documentId:invoice.id,amount:24200}]});assert.equal(engine.partyBalance(s,invoice.partyId),0);engine.chequeStatus(s,c.id,'Rechazado','Administrador General');assert.equal(engine.partyBalance(s,invoice.partyId),24200);engine.chequeStatus(s,c.id,'Rechazado','Administrador General');assert.equal(s.documents.filter(d=>d.observations===`Cheque rechazado ${c.id}`).length,1);balanced(s)})
@@ -174,7 +174,7 @@ function comboFixture(price=50000){const s=fixture(),combo={id:'combo-test',name
 test('combos validate known physical SKU, unique components, positive quantities and exact ARS price',()=>{const {s,combo}=comboFixture();for(const components of ['UNKNOWN:1','REM-M-NEG:0','REM-M-NEG:2, rem-m-neg:1','REM-M-NEG:1,','REM-M-NEG:NaN'])assert.throws(()=>engine.saveMaster(s,'combos',{...combo,components},'Administración'),/Componentes/);for(const price of [0.001,'',true,undefined])assert.throws(()=>engine.saveMaster(s,'combos',{...combo,price},'Administración'),/Precio/);assert.throws(()=>engine.saveMaster(s,'combos',{...combo,name:'',code:'CODE'},'Administración'),/Nombre/);assert.throws(()=>engine.saveMaster(s,'combos',{...combo,id:'duplicate'},'Administración'),/Nombre/);const p=s.products.find(p=>p.sku==='REM-M-NEG');assert.throws(()=>engine.saveProduct(s,{...p,sku:'CAMBIADO'}),/combo/);assert.throws(()=>engine.saveProduct(s,{...p,kind:'Servicio'}),/combo/);assert.equal(expandCombo(s,combo.id,1,'X')[0].quantity,2);const priced={...combo,price:50000.01};engine.saveMaster(s,'combos',priced,'Administración');const one=expandCombo(s,combo.id,1,'X'),two=expandCombo(s,combo.id,2,'X');assert.deepEqual(two.map(l=>engine.lineTotals(l,'X').total),one.map(l=>engine.lineTotals(l,'X').total*2))})
 test('combo price is allocated to cents with mixed IVA and consistent A/B/C/X totals',()=>{const {s,combo}=comboFixture(100.01),p=s.products.find(p=>p.sku==='PANT-42-AZ');p.tax='10.5';const a=expandCombo(s,combo.id,3,'A',10),b=expandCombo(s,combo.id,3,'B',10);assert.equal(engine.totals(a,'A').net,27003);assert.deepEqual(engine.totals(a,'A'),engine.totals(b,'B'));for(const letter of ['C','X']){const lines=expandCombo(s,combo.id,3,letter,10);assert.equal(engine.totals(lines,letter).total,27003);assert.equal(engine.totals(lines,letter).vat,0)}assert.ok(a.every(l=>Number.isSafeInteger(l.price)));assert.equal(a[0].quantity,6);assert.equal(a[1].quantity,3);assert.throws(()=>expandCombo(s,combo.id,1.5,'A'),/entera/)})
 test('combo merging preserves quantities and assigned amounts without repeated SKU',()=>{const {s,combo}=comboFixture(50000.01),one=expandCombo(s,combo.id,1,'A'),another=expandCombo(s,combo.id,2,'A'),combined=mergeComboLines(one,another,'A');assert.equal(combined.length,2);assert.equal(combined[0].quantity,6);assert.equal(engine.totals(combined,'A').net,15000003);assert.ok(combined.every(l=>l.discount>=0&&l.discount<=100));assert.throws(()=>mergeComboLines([{...one[0],tax:'27'}],another,'A'),/alícuota/);const converted=convertLinePrices(combined,'A','B');assert.deepEqual(engine.totals(converted,'B'),engine.totals(combined,'A'));assert.deepEqual(engine.totals(convertLinePrices(converted,'B','A'),'A'),engine.totals(combined,'A'))})
-test('combo order permits partial delivery and invoicing without double stock deduction',()=>{const {s,combo}=comboFixture(),lines=expandCombo(s,combo.id,2,'X'),order=post(s,'pedido',{letter:'X',lines});const partial=expandCombo(s,combo.id,1,'X'),remit=post(s,'remito',{letter:'X',sourceId:order.id,lines:partial});assert.deepEqual(engine.remainingLines(s,order).map(l=>l.quantity),[2,1]);const first=s.products.find(p=>p.sku==='REM-M-NEG'),second=s.products.find(p=>p.sku==='PANT-42-AZ');assert.equal(engine.stock(s,first.id),38);assert.equal(engine.stock(s,second.id),19);post(s,'factura',{sourceId:remit.id,lines:convertLinePrices(remit.lines,'X','A')});assert.equal(engine.stock(s,first.id),38);assert.equal(engine.stock(s,second.id),19);validateState(JSON.parse(JSON.stringify(s)));balanced(s)})
+test('combo order permits partial delivery and invoicing without double stock deduction',()=>{const {s,combo}=comboFixture(),lines=expandCombo(s,combo.id,2,'X'),order=post(s,'pedido',{letter:'X',lines});const partial=expandCombo(s,combo.id,1,'X'),remit=post(s,'remito',{letter:'X',sourceId:order.id,lines:partial});assert.deepEqual(engine.remainingLines(s,order).map(l=>l.quantity),[2,1]);const first=s.products.find(p=>p.sku==='REM-M-NEG'),second=s.products.find(p=>p.sku==='PANT-42-AZ');assert.equal(engine.stock(s,first.id),38);assert.equal(engine.stock(s,second.id),19);post(s,'factura',{sourceId:remit.id,lines:engine.salesInvoiceLines(s,remit,'A')});assert.equal(engine.stock(s,first.id),38);assert.equal(engine.stock(s,second.id),19);validateState(JSON.parse(JSON.stringify(s)));balanced(s)})
 test('combo shipment shortage on a later component leaves every stock move unchanged',()=>{const {s,combo}=comboFixture();const p=s.products.find(p=>p.sku==='PANT-42-AZ');engine.adjustStock(s,'Administrador General',p.id,'principal',-20,'Sin pantalones de prueba',today());const before=structuredClone(s.stockMoves);assert.throws(()=>post(s,'remito',{letter:'X',lines:expandCombo(s,combo.id,1,'X')}),/insuficiente/);assert.deepEqual(s.stockMoves,before);assert.equal(s.documents.length,0)})
 test('combo import rejects invalid components and duplicate names while committing valid rows',()=>{const s=fixture(),spec=importSpecs.find(i=>i.id==='combos'),rows=[{__row:'2',Nombre:'Conjunto válido',Componentes:'REM-M-NEG:2, PANT-42-AZ:1',Precio:'50000.01'},{__row:'3',Nombre:'Conjunto inválido',Componentes:'UNKNOWN:1',Precio:'100'},{__row:'4',Nombre:'Conjunto válido',Componentes:'REM-M-NEG:1',Precio:'100'}];const preview=processImport(s,spec,rows,'Administración');assert.deepEqual(preview.validRows,[2]);assert.equal(s.masters.combos.length,0);const result=processImport(s,spec,rows,'Administración',true);assert.equal(result.errors.length,2);assert.equal(s.masters.combos.length,1);assert.equal(engine.totals(expandCombo(s,s.masters.combos[0].id,1,'X'),'X').total,5000001)})
 
@@ -921,7 +921,7 @@ function finishedVnr(f,recoverable=4500,date=f.s.inventoryCostBatches.at(-1).dat
 test('conversion bridge reprices gross cost and past sales across VNR while preserving its allowance and immutable source',()=>{const f=finishedConvertedServiceFixture(),v=finishedVnr(f),old=structuredClone(f.s),r=productionCorrections.postProductionReestimate(f.s,finishedCorrection(f),f.actor),b=f.s.inventoryCostBatches.at(-1),row=b.reserve.balances.find(l=>l.productId===f.order.productId);assert.equal(r.version,3);assert.equal(b.costVersion,10);assert.equal(b.productionBridge.recoveryId,v.id);assert.equal(row.gross,5500);assert.equal(row.allowance,2000);assert.equal(row.gross-row.allowance,3500);assert.equal(serviceBalance(f.s,f.accounts.cogs),5500);assert.deepEqual(f.s.inventoryRecoveries,old.inventoryRecoveries);assert.deepEqual(f.s.inventoryCostBatches.slice(0,old.inventoryCostBatches.length),old.inventoryCostBatches);assert.deepEqual(f.s.entries.slice(0,old.entries.length),old.entries);validateState(JSON.parse(JSON.stringify(f.s)))})
 test('a lower gross cost caps existing VNR loss once and a later cost increase does not automatically recreate the released loss',()=>{const f=finishedConvertedServiceFixture();finishedVnr(f,1500);const first=productionCorrections.postProductionReestimate(f.s,finishedCorrection(f,{value:0}),f.actor),b=f.s.inventoryCostBatches.at(-1),row=b.reserve.balances.find(l=>l.productId===f.order.productId);assert.equal(row.gross,1500);assert.equal(row.allowance,1500);assert.equal(b.reserve.releases.reduce((n,r)=>n+r.amount,0),3500);assert.equal(serviceBalance(f.s,b.accounts.stockRecovery),-3500);const second=productionCorrections.postProductionReestimate(f.s,finishedCorrection(f,{date:'2026-10-07',value:2000,reference:'Aumento posterior sin nueva comparación VNR'}),f.actor),after=f.s.inventoryCostBatches.at(-1);assert.equal(after.reserve.balances.find(l=>l.productId===f.order.productId).gross,2500);assert.equal(after.reserve.balances.find(l=>l.productId===f.order.productId).allowance,1500);assert.deepEqual(after.reserve.releases,[]);assert.equal(serviceBalance(f.s,b.accounts.stockRecovery),-3500);assert.equal(second.preview.destinations.inventory,1000);assert.equal(second.preview.destinations.cogs,1000);assert.deepEqual(f.s.productionCorrections[0],first);validateState(JSON.parse(JSON.stringify(f.s)))})
 test('a later VNR assessment can change the loss explicitly and subsequent CPP10 consumes the revised allowance without repeating the conversion bridge',()=>{const f=finishedConvertedServiceFixture();finishedVnr(f,1500);productionCorrections.postProductionReestimate(f.s,finishedCorrection(f,{value:0}),f.actor);productionCorrections.postProductionReestimate(f.s,finishedCorrection(f,{date:'2026-10-07',value:2000,reference:'Aumento posterior revisado'}),f.actor);finishedVnr(f,0,'2026-10-07','VNR actualizado del lote después del aumento');const product=f.s.products.find(p=>p.id===f.order.productId);engine.createDocument(f.s,input(f.s,'remito',{date:'2026-10-08',due:'2026-10-08',lines:[{productId:product.id,description:product.name,quantity:1,unit:product.unit,price:10000,tax:'21',discount:0}]}),f.actor.role);const b=postCosts(f.s,{date:'2026-10-08',reference:'Venta de la unidad con VNR actualizado',accounts:inventoryAccountDefaults(f.s)},f.actor);assert.equal(b.rows[0].value,2500);assert.equal(b.rows[0].allowanceUsed,2500);assert.equal(b.rows[0].netValue,0);assert.equal(b.reserve.balances.find(l=>l.productId===product.id)?.allowance||0,0);validateState(JSON.parse(JSON.stringify(f.s)))})
-function invoiceFinishedDelivery(f){const remit=f.s.documents.find(d=>d.side==='cliente'&&d.kind==='remito'&&d.lines.some(l=>l.productId===f.order.productId));return {remit,invoice:engine.createDocument(f.s,{...remit,kind:'factura',letter:'A',sourceId:remit.id},f.actor.role)}}
+function invoiceFinishedDelivery(f){const remit=f.s.documents.find(d=>d.side==='cliente'&&d.kind==='remito'&&d.lines.some(l=>l.productId===f.order.productId));return {remit,invoice:engine.createDocument(f.s,{...remit,kind:'factura',letter:'A',sourceId:remit.id,lines:remit.lines.map(line=>({...line,price:10000}))},f.actor.role)}}
 function returnFinishedDelivery(f,date,value,allowance=0,manual=true){const {remit,invoice}=invoiceFinishedDelivery(f),note=returnNote(f.s,invoice,1,date);registerStockReturn(f.s,returnInput(remit,1,date,note),f.actor);const returned=f.s.stockReturns.at(-1),valuation={date,reference:`Devolución histórica del lote ${date}`,accounts:inventoryAccountDefaults(f.s),...(manual?{returnCosts:[{returnId:returned.id,productId:f.order.productId,value,reference:'Costo bruto de la entrega revisado en su moneda.',allowance,allowanceReference:'Pérdida efectivamente consumida en el corte original.'}]}:{} )};return {returned,batch:postCosts(f.s,valuation,f.actor)}}
 test('a conversion bridge reprices a return recorded after VNR and before the new estimate without rewriting its original cost proof',()=>{const f=finishedConvertedServiceFixture();finishedVnr(f,4500);const {returned,batch}=returnFinishedDelivery(f,'2026-10-07',6500),old=structuredClone(batch),r=productionCorrections.postProductionReestimate(f.s,finishedCorrection(f,{date:'2026-10-08'}),f.actor),next=f.s.inventoryCostBatches.at(-1);assert.equal(next.balances.find(b=>b.productId===f.order.productId).quantity,2);assert.equal(next.balances.find(b=>b.productId===f.order.productId).value,11000);assert.equal(next.reserve.balances.find(b=>b.productId===f.order.productId).allowance,2000);assert.equal(serviceBalance(f.s,f.accounts.cogs),0);assert.deepEqual(r.preview.destinations,{wip:0,inventory:-2000,cogs:0,other:[]});assert.equal(next.productionBridge.returnCosts.find(c=>c.returnId===returned.id).after,5500);assert.deepEqual(f.s.inventoryCostBatches.find(b=>b.id===batch.id),old);validateState(JSON.parse(JSON.stringify(f.s)))})
 test('a new return after conversion remeasurement restores the adjusted gross delivery cost and its actually consumed historical loss',()=>{const f=finishedConvertedServiceFixture();finishedVnr(f,4500);productionCorrections.postProductionReestimate(f.s,finishedCorrection(f),f.actor);const {batch}=returnFinishedDelivery(f,'2026-10-07',5500);assert.equal(batch.rows[0].value,5500);assert.equal(batch.rows[0].allowanceRestored,0);assert.equal(serviceBalance(f.s,f.accounts.cogs),0);assert.equal(batch.reserve.balances.find(b=>b.productId===f.order.productId).gross,11000);assert.equal(batch.reserve.balances.find(b=>b.productId===f.order.productId).allowance,2000);validateState(f.s)})
@@ -2221,5 +2221,157 @@ test('catalog templates mark mandatory cells and import complete rows with an op
  assert.equal(grandchild.barcode,'0012345')
  assert.ok(!state.products.some(product=>product.sku==='SIN-GUARDAR'||product.sku==='NO-PERSISTE'))
  assert.ok(state.masters.variants.some(variant=>variant.productId===grandchild.id&&variant.value==='Negro'))
+ validateState(state)
+})
+
+test('sales orders and slips stay unvalued through partial deliveries, then each slip is invoiced once with catalog prices',()=>{
+ const s=fixture(),client=s.parties.find(p=>p.side==='cliente'),seller=s.parties.find(p=>p.side==='proveedor')
+ const [a,b]=s.products.slice(2,4)
+ const lines=[{...input(s).lines[0],quantity:0.3},{...input(s).lines[0],productId:b.id,description:b.name,quantity:3}]
+ const order=post(s,'pedido',{lines,letter:'X',seller:'otro'})
+ assert.equal(order.seller,seller.id)
+ assert.equal(order.valued,false)
+ assert.equal(order.total,0)
+ assert.ok(order.lines.every(l=>!l.price&&!l.discount))
+ assert.equal(engine.stock(s,a.id),40)
+ const first=post(s,'remito',{letter:'X',sourceId:order.id,lines:[{...lines[0],quantity:0.1}]})
+ assert.equal(first.valued,false)
+ assert.equal(first.total,0)
+ assert.deepEqual(engine.remainingLines(s,order).map(l=>l.quantity),[0.2,3])
+ const second=post(s,'remito',{letter:'X',sourceId:order.id,lines:engine.remainingLines(s,order)})
+ assert.deepEqual(engine.remainingLines(s,order),[])
+ assert.deepEqual(engine.salesOrderDeliveries(s,order).map(d=>d.number),[first.number,second.number])
+ assert.equal(engine.stock(s,b.id),17)
+ assert.equal(engine.salesInvoiceReference(s,first),'')
+ client.discount=15
+ s.masters.prices.push({id:'offer',name:'Ajuste',priceList:'general',productId:a.id,price:12345})
+ a.tax='10.5'
+ const invoiceLines=engine.salesInvoiceLines(s,second,'A')
+ assert.deepEqual(invoiceLines.map(l=>[l.quantity,l.price,l.discount,l.tax]),[[0.2,12345,15,'10.5'],[3,b.price,15,b.tax]])
+ assert.equal(engine.salesInvoiceLines(s,second,'B')[0].price,Math.round(12345*1.105))
+ const before=structuredClone(s.stockMoves)
+ assert.throws(()=>post(s,'factura',{lines:invoiceLines,sourceId:second.id,deductStock:true}),/sin remito/)
+ assert.throws(()=>post(s,'factura',{lines:invoiceLines.slice(1),sourceId:second.id}),/conservar/)
+ assert.throws(()=>post(s,'factura',{lines:second.lines,sourceId:second.id}),/total debe ser mayor/)
+ const invoice=post(s,'factura',{lines:invoiceLines,sourceId:second.id})
+ assert.equal(engine.salesInvoiceReference(s,second),invoice.number)
+ assert.throws(()=>post(s,'factura',{lines:invoiceLines,sourceId:second.id}),/ya fue facturado/)
+ assert.deepEqual(s.stockMoves,before)
+ invoice.fiscal={state:'aprobado',environment:'homologacion',point:2,number:123,cae:'00000000000000'}
+ assert.equal(engine.salesInvoiceReference(s,second),invoice.number)
+ invoice.fiscalHistory=[{...invoice.fiscal,environment:'produccion'}]
+ assert.equal(engine.salesInvoiceReference(s,second),'A 00002-00000123')
+ delete invoice.fiscal
+ delete invoice.fiscalHistory
+ validateState(s)
+ const bad=structuredClone(s)
+ bad.documents.find(d=>d.id===first.id).lines[0].quantity=0.3
+ assert.throws(()=>validateState(bad),/entregas/)
+ client.seller=''
+ assert.equal(post(s,'pedido',{seller:seller.id}).seller,seller.id)
+ assert.equal(client.seller,'')
+ assert.equal(post(s,'pedido').seller,'')
+ seller.isSeller=false
+ assert.throws(()=>post(s,'pedido',{seller:seller.id}),/vendedor activo/)
+})
+test('only direct sales opt in to stock outflow, restore the exact movements and enforce availability and cost cutoffs',()=>{
+ const {recycleDocument,restoreRecycleEntry}=require(join(dir,'recycle-bin.js'))
+ const {s,actor,base,accounts}=costingFixture()
+ postCosts(s,base,actor)
+ const date='2026-10-02',opts={date,due:date,deductStock:true}
+ const product=s.products.find(p=>p.sku==='REM-M-NEG'),quantity=()=>engine.stock(s,product.id,'principal')
+ post(s,'factura',{date,due:date})
+ assert.equal(quantity(),40)
+ for(const changes of [{deductStock:'true'},{date:base.date},{depositId:'otra'},{lines:[{...input(s).lines[0],quantity:41}]}]){
+  const before=structuredClone(s)
+  assert.throws(()=>post(s,'factura',{...opts,...changes}),/directa|valorizado|depósito|insuficiente/)
+  assert.deepEqual(s,before)
+ }
+ assert.throws(()=>post(s,'remito',opts),/directa/)
+ assert.throws(()=>post(s,'factura',{...opts,side:'proveedor',partyId:s.parties.find(p=>p.side==='proveedor').id}),/directa/)
+ const sale=post(s,'factura',opts)
+ const before=structuredClone(s.stockMoves)
+ assert.equal(quantity(),38)
+ const bad=structuredClone(s)
+ bad.stockMoves.at(-1).quantity=-10
+ assert.throws(()=>validateState(bad),/movimientos de stock/)
+ recycleDocument(s,actor,sale.id)
+ assert.equal(quantity(),40)
+ validateState(s)
+ const id=s.recycleBin[0].id
+ const shortage=structuredClone(s)
+ engine.adjustStock(shortage,actor.role,product.id,'principal',-40,'Uso posterior','2026-10-03')
+ const unchanged=structuredClone(shortage)
+ assert.throws(()=>restoreRecycleEntry(shortage,actor,id),/insuficiente/)
+ assert.deepEqual(shortage,unchanged)
+ const tampered=structuredClone(s)
+ tampered.recycleBin[0].operation.stockMoves[0].quantity=-15
+ assert.throws(()=>validateState(tampered),/movimientos de stock/)
+ restoreRecycleEntry(s,actor,id)
+ assert.deepEqual(s.stockMoves,before)
+ const batch=postCosts(s,{date:'2026-10-03',accounts,reference:'Ventas directas'},actor)
+ const row=batch.rows.find(r=>r.moveId===before.at(-1).id)
+ assert.equal(row.kind,'Venta')
+ assert.equal(row.value,2000)
+ assert.throws(()=>recycleDocument(s,actor,sale.id),/valorizado/)
+ validateState(s)
+})
+
+test('named imports keep independent prices for the same SKU across branches, lists, and reloads',async()=>{
+ const s=fixture(),actor={userId:'admin',name:'Administrador',role:'Administrador General',permissions:[]}
+ const {importSpecForProfile,importTemplateHeaders,importErrorRows}=require(join(dir,'imports.js'))
+ const create=(name,target)=>executeCommand(s,actor,{type:'import.profile',specId:'precios',name,target})
+ s.masters.branches.push({...s.masters.branches[0],id:'norte',point:'00002',name:'Norte'})
+ await create('Mayorista',{branchId:'central',listId:'general'})
+ await create('Minorista',{branchId:'norte',newListName:'Lista norte'})
+ const [first,second]=s.importProfiles
+ assert.equal(first.priceListId,'general')
+ assert.equal(s.masters.priceLists.find(item=>item.id===second.priceListId).branchId,'norte')
+ assert.deepEqual(importTemplateHeaders(importSpecForProfile(importSpecs.find(item=>item.id==='precios'),first)),['SKU','Precio'])
+ const run=(profile,price)=>executeCommand(s,actor,{type:'import.run',specId:'precios',filename:'precios.xlsx',profileId:profile.id,
+  rows:[{__row:'3',SKU:'REM-M-NEG',Precio:price},{__row:'6',SKU:'PANT-42-AZ',Precio:''}],
+  source:{sheet:'Diciembre',headers:['Precio','SKU']}})
+ await run(first,'100,05');await run(second,'249,99');await run(first,'125')
+ const copy=JSON.parse(JSON.stringify(s))
+ validateState(copy)
+ const prices=copy.masters.prices.filter(p=>p.productId===copy.products.find(p=>p.sku==='REM-M-NEG').id)
+ assert.equal(prices.length,2)
+ assert.equal(prices.find(p=>p.priceList===first.priceListId).price,12500)
+ assert.equal(prices.find(p=>p.priceList===second.priceListId).price,24999)
+ assert.equal(copy.imports[1].profileName,'Minorista')
+ assert.equal(copy.imports[1].priceListName,'Lista norte')
+ assert.equal(copy.imports[1].ok,1)
+ const [issue]=importErrorRows(copy.imports[1].errors)
+ assert.equal(issue.Hoja,'Diciembre');assert.equal(issue.Celda,'A6');assert.equal(issue.SKU,'PANT-42-AZ')
+ assert.ok(issue.Producto);assert.equal(issue.Campo,'Precio')
+ const before=structuredClone(s)
+ await assert.rejects(create(' Mayorista ',{branchId:'norte',newListName:'Otra lista'}),/Ya existe una importación/)
+ await assert.rejects(create('Otra',{branchId:'norte',listId:'general'}),/sucursal elegida/)
+ await assert.rejects(create('Otra',{branchId:'norte',newListName:'LISTA NORTE'}),/Ya existe una lista/)
+ await assert.rejects(executeCommand(s,actor,{type:'import.run',specId:'precios',filename:'mal.xlsx',profileId:first.id,rows:[{__row:'2',SKU:'REM-M-NEG',Precio:'1','Lista Precios':second.priceListId}]}),/No hay filas válidas/)
+ assert.deepEqual(s,before)
+ copy.importProfiles[1].priceListId='ajena';assert.throws(()=>validateState(copy),/configuración de importaciones/)
+})
+
+test('named imports respect type permissions, linked price lists require admin, and old imports stay valid',async()=>{
+ const state=fixture(),operator={userId:'operador',name:'Operador',role:'Personalizado',permissions:['seleccion','/importaciones/productos']}
+ const profile={type:'import.profile',specId:'productos',name:'Temporada'}
+ await executeCommand(state,operator,profile)
+ await executeCommand(state,operator,{...profile,name:'Otra temporada'})
+ await assert.rejects(executeCommand(state,operator,{...profile,specId:'variantes'}),/permiso/)
+ await assert.rejects(executeCommand(state,{...operator,role:'Administración'},{...profile,specId:'precios',target:{branchId:'central',listId:'general'}}),/Administrador General|permiso/)
+ const admin={...operator,role:'Administrador General'}
+ await executeCommand(state,admin,{...profile,specId:'variantes'})
+ assert.equal(state.importProfiles.length,3)
+ await assert.rejects(executeCommand(state,admin,{type:'import.run',specId:'precios',profileId:state.importProfiles[0].id,filename:'otra.xlsx',rows:[]}),/no corresponde/)
+ await executeCommand(state,admin,{type:'import.run',specId:'precios',filename:'antigua.xlsx',rows:[{__row:'2',SKU:'REM-M-NEG','Lista Precios':'Lista general',Precio:'150'}]})
+ assert.equal(state.masters.prices.at(-1).price,15000)
+ const order={__row:'2',Referencia:'PEDIDO-SIN-VALOR',Codigo:'CLI-00001',SKU:'REM-M-NEG',Cantidad:'1',Fecha:today(),Sucursal:'Casa Central'}
+ const orderHeaders=require(join(dir,'imports.js')).importTemplateHeaders(importSpecs.find(item=>item.id==='pedidos'))
+ assert.equal(orderHeaders.some(header=>['Precio','IVA','Descuento'].includes(header)),false)
+ await executeCommand(state,admin,{type:'import.run',specId:'pedidos',filename:'pedido.xlsx',rows:[order]})
+ assert.equal(state.documents.at(-1).valued,false)
+ assert.equal(state.documents.at(-1).total,0)
+ assert.equal(state.documents.at(-1).lines[0].tax,state.products.find(item=>item.sku===order.SKU).tax)
  validateState(state)
 })

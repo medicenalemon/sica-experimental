@@ -1,4 +1,4 @@
-import type {Document,Payment,State} from './types'
+import type {Document,Payment,State,StockMove} from './types'
 import {paymentMethods,taxRates} from './constants'
 import {totals} from './engine'
 import {applicationAmount} from './account-applications'
@@ -31,6 +31,7 @@ function envelope(d:Input|Document){
  assertDocumentSide(d)
  if(!calendar(d.date)||typeof d.due!=='string'||d.due&&(!calendar(d.due)||d.due<d.date))throw new Error('La fecha y el vencimiento deben ser fechas calendario válidas; el vencimiento no puede ser anterior.')
  if(!['A','B','C','X'].includes(d.letter)||typeof d.sourceId!=='string'||!Array.isArray(d.lines)||!Array.isArray(d.payments)||!Array.isArray(d.allocations))throw new Error('Revisá clase, origen y listas del comprobante.')
+ if(d.deductStock!==undefined&&(typeof d.deductStock!=='boolean'||d.deductStock&&(d.kind!=='factura'||d.side!=='cliente'||d.sourceId)))throw new Error('Sólo una factura de venta directa, sin remito, puede descontar stock por sí misma.')
  if(d.supplierReference!==undefined&&(d.side!=='proveedor'||d.kind!=='factura'||d.letter!=='X'||
   typeof d.supplierReference!=='string'||!d.supplierReference.trim()||d.supplierReference.length>200||
   Array.from(d.supplierReference).some(character=>character.charCodeAt(0)<32||character.charCodeAt(0)===127))){
@@ -69,13 +70,50 @@ function derived(s:State,d:Document){
   d.number===`INT-ND-X-CH-PROV-${c.number}`&&s.documents.some(r=>r.id===c.paymentId&&r.partyId===d.partyId&&r.side===d.side&&r.payments.some(p=>p.method==='Cheque'&&p.chequeId===c.id))
  ))
 }
+export function validateInvoiceStock(s:State,d:Document,moves:StockMove[]) {
+ if(!d.deductStock){
+  if(moves.length)throw new Error('Hay movimientos de stock sin una factura de venta directa.')
+  return
+ }
+ const goods=d.lines.filter(line=>s.products.some(p=>p.id===line.productId&&p.kind==='Producto'))
+ if(d.side!=='cliente'||d.kind!=='factura'||d.sourceId||!goods.length||goods.length!==moves.length||
+    !s.masters.deposits.some(deposit=>deposit.id===d.depositId&&deposit.branchId===d.branchId)||
+    new Set(moves.map(m=>m.id)).size!==moves.length||
+    goods.some(line=>!moves.some(m=>m.id&&m.documentId===d.id&&m.productId===line.productId&&m.quantity===-line.quantity&&
+      m.date===d.date&&m.branchId===d.branchId&&m.depositId===d.depositId&&!m.transferId&&!m.returnId&&m.reason===d.number))){
+   throw new Error('La factura directa no conserva sus movimientos de stock por artículo, cantidad y depósito.')
+ }
+}
 export function validateCommercialDocuments(s:State){
  const destinations=new Map<string,number[]>()
+ const invoiced=new Set<string>(),delivered=new Map<string,number>()
+ const stockByDocument=new Map<string,StockMove[]>()
+ for(const move of s.stockMoves)if(move.documentId){
+  const group=stockByDocument.get(move.documentId)??[]
+  group.push(move)
+  stockByDocument.set(move.documentId,group)
+ }
  for(const d of s.documents){
   envelope(d)
   const p=s.parties.find(p=>p.id===d.partyId)
   if(p?.side!==d.side)throw new Error('La cuenta del comprobante no corresponde al cliente o proveedor conservado.')
   assertDocumentSource(s,d)
+  if(d.kind==='factura'){
+   validateInvoiceStock(s,d,stockByDocument.get(d.id)??[])
+   if(d.sourceId){
+    if(invoiced.has(d.sourceId))throw new Error('Un remito no puede facturarse dos veces.')
+    invoiced.add(d.sourceId)
+   }
+  }
+  if(d.kind==='remito'&&d.sourceId){
+   const order=s.documents.find(order=>order.id===d.sourceId)!
+   for(const line of d.lines){
+    const key=JSON.stringify([d.sourceId,line.productId]),quantity=(delivered.get(key)??0)+line.quantity
+    const ordered=order.lines.find(item=>item.productId===line.productId)
+    if(!ordered||quantity>ordered.quantity+1e-9)throw new Error('Las entregas superan las cantidades del pedido.')
+    delivered.set(key,quantity)
+   }
+  }
   if(invoice(d)&&d.total<=0)throw new Error('El total de la factura o nota debe ser positivo.')
   if(d.accountOnly&&!derived(s,d))throw new Error('La marca de cuenta interna sólo corresponde a un rechazo de cheque conservado.')
   if(new Set(d.lines.map(l=>l.productId)).size!==d.lines.length)throw new Error('Agrupá cada artículo en una sola línea del comprobante.')

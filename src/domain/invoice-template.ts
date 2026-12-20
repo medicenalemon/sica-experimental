@@ -20,7 +20,7 @@ export interface InvoiceTemplate {
  color: keyof typeof invoiceColors
 }
 
-export const defaultInvoiceTemplate: Readonly<InvoiceTemplate> = {model:'clasico',color:'azul-noche'}
+export const defaultInvoiceTemplate: Readonly<InvoiceTemplate> = {model:'clasico',color:'bordo'}
 
 export function validateInvoiceTemplate(value: unknown): asserts value is InvoiceTemplate {
  if (!value || typeof value !== 'object' || !('model' in value) || !('color' in value) ||

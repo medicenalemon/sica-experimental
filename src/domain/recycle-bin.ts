@@ -3,6 +3,7 @@ import { setOperationRewardVoided } from './agenda'
 import { commercialPrintContext } from './commercial-print-context'
 import type { CommercialPrintContext } from './commercial-print-context'
 import { archiveParty } from './engine'
+import { validateInvoiceStock } from './document-rules'
 import { captureReceiptSnapshot, receiptModelFromSnapshot } from './receipt-print'
 import type { ReceiptPrintModel } from './receipt-print'
 import {
@@ -221,6 +222,12 @@ export function validateRecycleBin(state: State) {
     throw new Error('La papelera contiene una operación inválida.')
    }
    const origin = op.documents[0]
+   if(op.stockMoves!==undefined&&(!origin||!Array.isArray(op.stockMoves)||!op.stockMoves.length||
+      !Number.isSafeInteger(op.stockPosition)||Number(op.stockPosition)<0||
+      op.stockMoves.some(move=>!move?.id||state.stockMoves.some(active=>active.id===move.id||active.documentId===origin.id)))){
+    throw new Error('La papelera contiene movimientos de stock inválidos.')
+   }
+   if(origin)validateInvoiceStock(state,origin,op.stockMoves??[])
    const context = entry.invoiceContext
    const validIdentity = (identity:TaxPerson|undefined) => identity && typeof identity.name === 'string' && typeof identity.cuit === 'string'
    const details=context?.invoiceDetails

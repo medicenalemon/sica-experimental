@@ -7,6 +7,7 @@ import {inventoryInflationSources} from '../.server/domain/inventory-inflation.j
 import {assetInflationSources} from '../.server/domain/asset-inflation.js'
 import { canAccess } from '../.server/domain/permissions.js'
 import { modules } from '../.server/domain/modules.js'
+import {salesInvoiceNumber,salesOrderSellers} from '../.server/domain/engine.js'
 import {documentPath} from '../.server/domain/commands.js'
 import {agendaPath,agendaRewardsPath,taskRoulettePath,canManageAgendaTask,participatesInRewards} from '../.server/domain/agenda.js'
 import {expiredRecycleEntriesForUser,publicRecycleEntries,recycleBinPath} from '../.server/domain/recycle-bin.js'
@@ -63,9 +64,38 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
   if(inventoryCostReadable){sides.add('proveedor');for(const key of ['deposits','production','accounts'])needed.add(key)}
   if(allowed('/finanzas/cheques'))sides.add('cliente')
   if(commercial)for(const key of ['priceLists','prices','deposits'])needed.add(key)
-  if(['/clientes/ventas','/clientes/pedidos','/clientes/remitos'].some(allowed))needed.add('combos')
-  const stockReadable=['/stock/inventario','/stock/movimientos','/stock/traslados','/stock/devoluciones','/contabilidad/inventario','/contabilidad/cierres','/contabilidad/cierre-resultados','/contabilidad/apertura-ejercicio','/produccion','/reportes/inventario','/clientes/remitos','/proveedores/remitos'].some(allowed)
+  const salesEntry=['/clientes/ventas','/clientes/pedidos','/clientes/remitos'].some(allowed)
+  if(salesEntry){needed.add('combos');needed.add('variants')}
+  const stockReadable=['/stock/inventario','/stock/movimientos','/stock/traslados','/stock/devoluciones','/contabilidad/inventario','/contabilidad/cierres','/contabilidad/cierre-resultados','/contabilidad/apertura-ejercicio','/produccion','/reportes/inventario','/proveedores/remitos'].some(allowed)
   if(stockReadable)needed.add('deposits')
+  // Only expose the values needed by each screen, never another module's full document or supplier card.
+  if(salesEntry&&!stockReadable){
+   const balances=new Map()
+   for(const {productId,depositId,quantity} of state.stockMoves){
+    const key=JSON.stringify([productId,depositId])
+    const row=balances.get(key)??{productId,depositId,quantity:0}
+    row.quantity+=quantity
+    balances.set(key,row)
+   }
+   state.salesStockBalances=[...balances.values()]
+  }
+  if(allowed('/clientes/pedidos')&&!admin){
+   state.salesOrderSellers=salesOrderSellers(state)
+   if(!allowed('/clientes/remitos')){
+    const deliveries=new Map()
+    for(const d of state.documents)if(d.kind==='remito'&&d.sourceId&&d.side==='cliente'){
+     const group=deliveries.get(d.sourceId)??[]
+     group.push({number:d.number,date:d.date,lines:d.lines.map(({productId,quantity})=>({productId,quantity}))})
+     deliveries.set(d.sourceId,group)
+    }
+    state.salesOrderDeliveries=Object.fromEntries(deliveries)
+   }
+  }
+  if(allowed('/clientes/remitos')&&!allowed('/clientes/ventas')){
+   const invoices=state.documents.filter(d=>d.kind==='factura'&&d.side==='cliente'&&d.sourceId)
+   decorate({...state,documents:invoices})
+   state.salesInvoiceReferences=Object.fromEntries(invoices.map(invoice=>[invoice.sourceId,salesInvoiceNumber(invoice)]))
+  }
   const receipts=allowed('/clientes/cobros')||allowed('/proveedores/pagos'),finance=receipts||['/finanzas/cajas','/finanzas/bancos','/finanzas/bancos/extractos','/reportes/financieros','/finanzas/liquidaciones-tarjetas'].some(allowed)
   if(allowed('/finanzas/cajas'))needed.add('cashClosures')
   if(finance)for(const key of ['treasury','banks','cards','paymentMethods','taxRules','accounts'])needed.add(key)
@@ -75,7 +105,7 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
    const base=p.side==='cliente'?'/clientes':'/proveedores'
    if(allowed(base+'/alta')||allowed(base+'/cuenta-corriente')||allowed('/reportes/'+(p.side==='cliente'?'ventas':'compras')))return p
    // These fields are inputs for authorized orders/remits; private notes and balances are omitted.
-   return Object.fromEntries(['id','side','code','name','cuit','iva','address','province','priceList','discount','archived',...(receipts?['seller','commission']:[]),...(bulkAccountsReadable&&p.side==='cliente'?['seller']:[]),...(p.side==='cliente'&&(bulkAccountsReadable||allowed('/clientes/ventas')||allowed('/clientes/notas'))?['phone','email','paymentTerms']:[])].filter(k=>k in p).map(k=>[k,p[k]]))
+   return Object.fromEntries(['id','side','code','name','cuit','iva','address','province','priceList','discount','archived',...(receipts?['seller','commission']:[]),...((bulkAccountsReadable||allowed('/clientes/pedidos'))&&p.side==='cliente'?['seller']:[]),...(p.side==='cliente'&&(bulkAccountsReadable||allowed('/clientes/ventas')||allowed('/clientes/notas'))?['phone','email','paymentTerms',...(allowed('/clientes/ventas')||allowed('/clientes/notas')?['paymentMethod']:[])]:[])].filter(k=>k in p).map(k=>[k,p[k]]))
   })
   if(!needed.has('products')&&!commercial&&!allowed('/productos/articulos')&&!allowed('/productos/servicios')&&!stockReadable)state.products=[]
   const documentIds=new Set(readableDocuments.map(d=>d.id)),returnCreditIds=new Set((state.stockReturns||[]).map(r=>r.noteId)),returnDocuments=returnsReadable?state.documents.filter(d=>d.kind==='remito'||['factura','credito'].includes(d.kind)).map(d=>documentIds.has(d.id)?d:({...d,fiscal:undefined,lines:d.lines.map(l=>({...l,price:0,discount:0})),payments:[],allocations:[],net:0,vat:0,total:0,perceptions:0,perceptionEvidence:undefined,observations:'',responsible:''})):[]
@@ -83,7 +113,7 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
   const revenueDocuments=revenueReadable?state.documents.filter(d=>d.side==='cliente'&&['remito','factura','credito','debito'].includes(d.kind)).map(d=>documentIds.has(d.id)?d:({...d,observations:'',responsible:'',fiscal:undefined,lines:d.lines.map(l=>({...l,description:''}))})):[]
   const fixedAssetSales=fixedAssetReadable?state.documents.filter(d=>d.side==='cliente'&&['remito','factura','credito','debito'].includes(d.kind)&&d.lines.some(l=>state.products.find(p=>p.id===l.productId)?.kind==='Bien de uso')).map(d=>documentIds.has(d.id)?d:revenueDocuments.find(r=>r.id===d.id)||({...d,partyId:'',observations:'',responsible:'',fiscal:undefined,payments:[],allocations:[],lines:d.lines.map(l=>({...l,description:''}))})):[]
   const closingDocuments=accountingCloseReadable?state.documents.map(d=>documentIds.has(d.id)?d:({...d,partyId:'',observations:'',responsible:'',fiscal:undefined,lines:d.lines.map(l=>({...l,description:''}))})):[]
-  state.documents=accountingCloseReadable?[...new Map([...readableDocuments,...fixedAssetSales,...closingDocuments].map(d=>[d.id,d])).values()]:inventoryCostReadable?[...new Map([...readableDocuments,...state.documents.filter(d=>d.side==='proveedor'&&['factura','remito','credito','debito'].includes(d.kind)),...state.documents.filter(d=>d.side==='cliente'&&(d.kind==='remito'||returnCreditIds.has(d.id))).map(d=>documentIds.has(d.id)?d:({...d,partyId:'',lines:[],payments:[],allocations:[],net:0,vat:0,total:0,perceptions:0,perceptionEvidence:undefined,observations:'',responsible:''})),...fixedAssetSales].map(d=>[d.id,d])).values()]:[...new Map([...readableDocuments,...returnDocuments,...serviceDocuments,...revenueDocuments,...fixedAssetSales].map(d=>[d.id,d])).values()];for(const d of state.documents){if(!documentIds.has(d.id))delete d.taxIdentity;if(!allowed(documentPath(d)))delete d.receiptSnapshot;}decorate(state);for(const d of state.documents)if(!documentIds.has(d.id)&&(d.side==='cliente'||returnsReadable&&!inventoryCostReadable)){delete d.fiscal;delete d.fiscalHistory}
+  state.documents=accountingCloseReadable?[...new Map([...readableDocuments,...fixedAssetSales,...closingDocuments].map(d=>[d.id,d])).values()]:inventoryCostReadable?[...new Map([...readableDocuments,...state.documents.filter(d=>d.side==='proveedor'&&['factura','remito','credito','debito'].includes(d.kind)),...state.documents.filter(d=>d.side==='cliente'&&(d.kind==='remito'||d.deductStock||returnCreditIds.has(d.id))).map(d=>documentIds.has(d.id)?d:({...d,partyId:'',lines:[],payments:[],allocations:[],net:0,vat:0,total:0,perceptions:0,perceptionEvidence:undefined,observations:'',responsible:''})),...fixedAssetSales].map(d=>[d.id,d])).values()]:[...new Map([...readableDocuments,...returnDocuments,...serviceDocuments,...revenueDocuments,...fixedAssetSales].map(d=>[d.id,d])).values()];for(const d of state.documents){if(!documentIds.has(d.id))delete d.taxIdentity;if(!allowed(documentPath(d)))delete d.receiptSnapshot;}decorate(state);for(const d of state.documents)if(!documentIds.has(d.id)&&(d.side==='cliente'||returnsReadable&&!inventoryCostReadable)){delete d.fiscal;delete d.fiscalHistory}
   if(!revenueTaxReadable){state.vatPurchases=[];state.vatAnnual=[]}
   if(!allowed('/finanzas/impuestos')&&!allowed('/reportes/impositivos')&&!salesLedgerReadable)state.vatSales=[]
   if(!salesLedgerReadable)state.vatSalesLedger=[]
@@ -116,6 +146,7 @@ export function projectState({revision,state},actor,{auditRecords=()=>[],decorat
   if(!serviceReadable&&!accountingCloseReadable){state.serviceAccruals=[];state.serviceReestimates=[];state.serviceSettlements=[];state.serviceCancellations=[]}
   if(!allowed('/finanzas/cheques')&&!receipts)state.cheques=[]
   if(!allowed('/importaciones/historial'))state.imports=[]
+  if(state.importProfiles)state.importProfiles=state.importProfiles.filter(profile=>allowed('/importaciones/'+profile.specId)&&(admin||!['precios','listas-precios','stock'].includes(profile.specId)))
   state.audit=allowed('/administracion/auditoria')?auditRecords():[]
   for(const key of Object.keys(state.masters))if(!admin&&!needed.has(key))state.masters[key]=[]
   state.masters.users=state.masters.users.map(u=>{const {passwordHash,salt,passwordIterations,...safe}=u;void passwordHash;void salt;void passwordIterations;return admin?safe:{id:u.id,name:u.name,active:u.active,...(u.id===actor.userId&&u.rewardsEnabled!==undefined?{rewardsEnabled:u.rewardsEnabled}:{})}})

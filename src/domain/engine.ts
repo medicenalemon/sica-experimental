@@ -48,7 +48,41 @@ export function totals(lines: Line[], letter: Letter, perceptions = 0) {
   return { ...t, perceptions, total: t.total + perceptions }
 }
 export function stock(state: State, productId: string, depositId?: string) {
-  return state.stockMoves.filter(m => m.productId === productId && (!depositId || m.depositId === depositId)).reduce((s, m) => s + m.quantity, 0)
+  return (state.salesStockBalances ?? state.stockMoves).filter(m => m.productId === productId && (!depositId || m.depositId === depositId)).reduce((s, m) => s + m.quantity, 0)
+}
+export function salesOrderSellers(state:State) {
+  if(state.salesOrderSellers)return state.salesOrderSellers
+  const assigned = new Set([...state.parties.filter(p=>p.side==='cliente'),...state.documents.filter(d=>d.kind==='pedido')].map(item=>item.seller))
+  return state.parties.filter(p=>p.side==='proveedor'&&(p.isSeller||assigned.has(p.id)))
+    .map(p=>({id:p.id,name:p.name,archived:Boolean(p.archived||!p.isSeller)}))
+}
+export function salesOrderDeliveries(state:State,order:Document) {
+  return state.salesOrderDeliveries?.[order.id] ?? state.documents
+    .filter(d=>d.kind==='remito'&&d.sourceId===order.id)
+    .map(d=>({number:d.number,date:d.date,lines:d.lines.map(({productId,quantity})=>({productId,quantity}))}))
+}
+export function salesInvoiceReference(state:State,remito:Document) {
+  const projected=state.salesInvoiceReferences?.[remito.id]
+  if(projected)return projected
+  const invoice=state.documents.find(d=>d.kind==='factura'&&d.side==='cliente'&&d.sourceId===remito.id)
+  return invoice?salesInvoiceNumber(invoice):''
+}
+export function salesInvoiceNumber(invoice:Document) {
+  const approved=[invoice.fiscal,...(invoice.fiscalHistory??[])].find(r=>r?.state==='aprobado'&&r.environment==='produccion'&&!r.simulated&&r.cae)
+  return approved ? `${invoice.letter} ${String(approved.point).padStart(5,'0')}-${String(approved.number).padStart(8,'0')}` : invoice.number
+}
+export function salesInvoiceLines(state:State,remito:Document,letter:Letter,priceList?:string): Line[] {
+  const party=state.parties.find(p=>p.id===remito.partyId)
+  const lists=state.masters.priceLists.filter(row=>row.branchId===remito.branchId)
+  const list=lists.find(row=>row.id===(priceList||remito.priceList||party?.priceList))??lists[0]
+  return remito.lines.map(line=>{
+    const product=state.products.find(p=>p.id===line.productId)
+    if(!product)throw new Error('Un artículo del remito ya no existe en el catálogo.')
+    const special=list&&state.masters.prices.find(row=>row.productId===product.id&&row.priceList===list.id)
+    const net=Number(special?.price??product.price*(1+Number(list?.adjustment||0)/100))
+    const price=Math.round(letter==='B'?net*(1+(Number(product.tax)||0)/100):net)
+    return {...line,price,tax:product.tax,discount:party?.discount||0}
+  })
 }
 export function isCommercialDocument(doc: Document) { return !doc.accountOnly && !doc.number.startsWith('INT-ND-X-CH-') }
 export function documentSign(kind: Kind) { return ['credito','cobro','pago'].includes(kind) ? -1 : ['factura','debito','saldo'].includes(kind) ? 1 : 0 }
@@ -61,9 +95,13 @@ export function outstanding(state: State, doc: Document) {
 }
 export function remainingLines(state: State, source: Document): Line[] {
   if (source.kind==='pedido'&&source.marketplaceOrder?.cancelled)return []
+  const deliveries=salesOrderDeliveries(state,source)
   return source.lines.map(line => {
-    const supplied = state.documents.filter(d => d.sourceId === source.id && d.kind === 'remito').flatMap(d => d.lines).filter(l => l.productId === line.productId).reduce((sum, l) => sum + l.quantity, 0)
-    return { ...line, quantity: Math.max(0, line.quantity - supplied) }
+    const supplied = deliveries.flatMap(d => d.lines).filter(l => l.productId === line.productId).reduce((sum, l) => sum + l.quantity, 0)
+    const remaining=line.quantity-supplied
+    // Match inventory precision without leaving phantom balances such as 0.3 − 0.1 − 0.2.
+    const rounded=Math.round(remaining*1e6)/1e6
+    return { ...line, quantity: Math.max(0,Math.abs(rounded-remaining)<1e-9?rounded:remaining) }
   }).filter(l => l.quantity > 0)
 }
 export function assertDate(state: State, date: string) {
@@ -190,16 +228,26 @@ export function createDocument(state: State, input: Omit<Document,'id'|'number'|
  total?: number }, role: Role): Document {
   input={...input,accountOnly:false,payments:normalizeDocumentPayments(input.payments,input.kind)}
   assertDocumentInput(input)
+  if(input.side==='cliente'&&(input.kind==='pedido'||input.kind==='remito')){
+    input.valued=false
+    // Keep the SKU's tax code as metadata for conversion. With no price there is no VAT or amount.
+    input.lines=input.lines.map(line=>({...line,price:0,discount:0,tax:state.products.find(p=>p.id===line.productId)?.tax??line.tax}))
+  }
   if(input.supplierReference)input.supplierReference=input.supplierReference.trim()
  if(convertedSupplierServiceNote(state,input))throw new Error('La nota de un servicio incorporado a producción requiere una corrección vinculada de conversión; esa ampliación está pendiente.');
   const invoice = ['factura','credito','debito'].includes(input.kind)
   const receipt = ['cobro','pago'].includes(input.kind)
   if (!['Administrador General','Administración'].includes(role) && !(role === 'Depósito' && ['pedido','remito'].includes(input.kind)) && !(role === 'Producción' && input.kind === 'orden-compra') && role !== 'Personalizado') throw new Error('Tu perfil no permite registrar esta operación.')
   assertDate(state, input.date)
-  if(input.kind==='remito'&&input.lines.some(l=>state.products.find(p=>p.id===l.productId)?.kind==='Producto'))assertStockCostDate(state,input.date)
+  const movesStock=input.kind==='remito'||input.deductStock===true
+  if(movesStock&&input.lines.some(l=>state.products.find(p=>p.id===l.productId)?.kind==='Producto'))assertStockCostDate(state,input.date)
   const party = state.parties.find(p => p.id === input.partyId && p.side === input.side && !p.archived)
   const branch = state.masters.branches.find(b => b.id === input.branchId && b.active)
   if (!party || !branch) throw new Error('Seleccioná una contraparte y una sucursal activa.')
+  if(input.kind==='pedido'){
+    input.seller=party.seller || input.seller || ''
+    if(!party.seller&&input.seller&&!state.parties.some(p=>p.id===input.seller&&p.side==='proveedor'&&!p.archived&&p.isSeller))throw new Error('Elegí un vendedor activo o dejá el pedido como venta directa.')
+  }
   if (invoice && input.letter !== 'X') {
     if (!validCuit(party.cuit)) throw new Error('El PPTX exige CUIT válido en comprobantes A, B y C. Completá el cliente o proveedor.')
     if (legacyIva.includes(party.iva) || legacyIva.includes(state.settings.iva)) throw new Error('La condición fiscal histórica requiere actualización antes de registrar comprobantes A, B o C.')
@@ -280,8 +328,9 @@ export function createDocument(state: State, input: Omit<Document,'id'|'number'|
   if(receipt&&documentPayments.some(p=>p.method==='Retención')||invoice&&!doc.accountOnly&&doc.perceptions>0)doc.taxIdentity=documentTaxIdentity(state,party.id)
   if(receipt)doc.receiptSnapshot=captureReceiptSnapshot(state,doc)
   if(doc.perceptionEvidence===undefined)delete doc.perceptionEvidence;delete doc.inventoryCostDate;delete doc.inventoryAfterBatchId;Object.assign(doc,inventoryDocumentTiming(state,doc))
-  if (input.kind === 'remito') {
-    const deposit = state.masters.deposits.find(d => d.id === input.depositId && d.branchId === branch.id)
+  const pendingStock: State['stockMoves'] = []
+  if (movesStock) {
+    const deposit = state.masters.deposits.find(d => d.id === input.depositId && d.branchId === branch.id && d.active!==false)
     if (!deposit) throw new Error('Seleccioná un depósito de la sucursal.')
     if (source) {
       if (!(input.side === 'cliente' ? source.kind === 'pedido' : source.kind === 'orden-compra')) throw new Error('El remito debe originarse en un pedido u orden de compra.')
@@ -290,8 +339,13 @@ export function createDocument(state: State, input: Omit<Document,'id'|'number'|
     }
     const quantities=new Map<string,number>()
     for(const l of input.lines){const p=state.products.find(p=>p.id===l.productId)!;if(p.kind==='Producto')quantities.set(p.id,(quantities.get(p.id)||0)+l.quantity)}
-    for(const [productId,quantity] of quantities){const p=state.products.find(p=>p.id===productId)!;assertStockOutflow(state,p.id,deposit.id,input.date,input.side==='cliente'?quantity:-quantity,p.negative,p.sku)}
-    for(const l of input.lines){const p=state.products.find(p=>p.id===l.productId)!;if(p.kind!=='Producto')continue;const q=input.side==='cliente'?-l.quantity:l.quantity;state.stockMoves.push({id:uid(),date:input.date,productId:p.id,depositId:deposit.id,quantity:q,reason:doc.number,documentId:id,branchId:branch.id})}
+    if(input.deductStock&&!quantities.size)throw new Error('Para descontar stock, agregá al menos un artículo de inventario.')
+    for(const [productId,quantity] of quantities){
+      const p=state.products.find(p=>p.id===productId)!
+      const outflow=input.side==='cliente'?quantity:-quantity
+      assertStockOutflow(state,p.id,deposit.id,input.date,outflow,p.negative,p.sku)
+      pendingStock.push({id:uid(),date:input.date,productId:p.id,depositId:deposit.id,quantity:-outflow,reason:doc.number,documentId:id,branchId:branch.id})
+    }
   }
   if (receipt && input.payments.some(p=>p.chequeId && state.cheques.find(c=>c.id===p.chequeId)?.type==='Propio')) ensureOwnChequeAccount(state)
   if(input.kind==='cobro' && input.payments.some(p=>isCardPayment(p.method))) ensureCardAccounts(state)
@@ -319,6 +373,7 @@ export function createDocument(state: State, input: Omit<Document,'id'|'number'|
     }
     entry(state,input.date,doc.number,input.branchId,id,lines)
   }
+  state.stockMoves.push(...pendingStock)
   state.documents.push(doc)
   if (input.kind === 'cobro' && party.seller && party.commission > 0) {
     const seller = state.parties.find(p => p.id === party.seller && p.side === 'proveedor')

@@ -1,3 +1,5 @@
+import InvoicePartySelect from '@/components/gestion/InvoicePartySelect'
+import './AccountFilter.css'
 import DateInput from '@/components/shared/DateInput'
 import VatSalesPanel from './VatSalesPanel'
 import {fiscalRecordLabel} from '@/domain/fiscal'
@@ -32,7 +34,21 @@ export function CurrentAccount({side}:{side:Side}) {
   ...d,client:data.parties.find(p=>p.id===d.partyId)?.name,dateLabel:dateLabel(d.date),net:money(d.net),vat:money(d.vat),
   charge:charge?money(charge):'—',payment:payment?money(payment):'—',balance:money(balance),applications,
  }))
- return <Page title={`Cuenta corriente de ${side==='cliente'?'clientes':'proveedores'}`} subtitle="Cargos, cancelaciones parciales, anticipos y saldos. Los filtros de fecha conservan el saldo acumulado anterior."><Panel><div className="form-grid three"><Field label="Contraparte"><select value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Todas</option>{data.parties.filter(p=>p.side===side).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><Field label="Desde"><DateInput value={from} onChange={e=>setFrom(e.target.value)}/></Field><Field label="Hasta"><DateInput value={to} onChange={e=>setTo(e.target.value)}/></Field></div></Panel><div className="metrics-grid"><Metric label="Saldo total de la selección" value={money(total)} detail="Positivo: pendiente. Negativo: anticipo o saldo a favor."/><Metric label="Movimientos en el período" value={rows.length}/></div><DataTable title={`Cuenta corriente ${side}`} describeExport={(visible,query)=>{
+ return <Page title={`Cuenta corriente de ${side==='cliente'?'clientes':'proveedores'}`} subtitle="Cargos, cancelaciones parciales, anticipos y saldos. Los filtros de fecha conservan el saldo acumulado anterior.">
+ <Panel className="account-parties"><div className="form-grid three">
+  {side==='cliente'?<div className="erp-field">
+   <span>Contraparte</span>
+   <div className="field-inline-action">
+    <InvoicePartySelect label="Contraparte" parties={data.parties.filter(p=>p.side===side)} value={partyId} onChange={setPartyId}/>
+    <button type="button" className="button secondary" onClick={()=>setPartyId('')}>Todas</button>
+   </div>
+  </div>:<Field label="Contraparte">
+   <select value={partyId} onChange={e=>setPartyId(e.target.value)}>
+    <option value="">Todas</option>
+    {data.parties.filter(p=>p.side===side).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+   </select>
+  </Field>}
+  <Field label="Desde"><DateInput value={from} onChange={e=>setFrom(e.target.value)}/></Field><Field label="Hasta"><DateInput value={to} onChange={e=>setTo(e.target.value)}/></Field></div></Panel><div className="metrics-grid"><Metric label="Saldo total de la selección" value={money(total)} detail="Positivo: pendiente. Negativo: anticipo o saldo a favor."/><Metric label="Movimientos en el período" value={rows.length}/></div><DataTable title={`Cuenta corriente ${side}`} describeExport={(visible,query)=>{
   const ids=new Set(visible.map(row=>row.partyId))
   const selected=party??(query.trim()&&ids.size===1?data.parties.find(item=>item.id===ids.values().next().value):undefined)
   return accountExport(selected?.name??side,!selected)

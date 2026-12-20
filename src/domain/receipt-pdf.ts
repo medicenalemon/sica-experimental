@@ -10,6 +10,9 @@ async function fonts(){
  if(!browserFonts)browserFonts=Promise.all(['DejaVuSans.ttf','DejaVuSans-Bold.ttf'].map(async name=>{const r=await fetch(`/fonts/${name}`);if(!r.ok)throw new Error('No se pudieron cargar las fuentes de la constancia.');return new Uint8Array(await r.arrayBuffer())})).then(([regular,bold])=>({regular,bold})).catch(e=>{browserFonts=undefined;throw e})
  return browserFonts
 }
+export async function preparePdfAssets(){
+ await Promise.all([import('jspdf'),fonts()])
+}
 function base64(bytes:Uint8Array){let s='';for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(s)}
 const amount=(n:number)=>new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100)+' ARS'
 const clean=(v:unknown)=>String(v??'').normalize('NFC').replace(/\r\n?/g,'\n').replace(/\t/g,' ').replace(/[–—−‑]/g,'-').replace(/→/g,'>')

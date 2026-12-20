@@ -15,6 +15,7 @@ import { validateState } from '@/domain/validation'
 import { downloadBlob } from '@/domain/files'
 import { Page, Panel, Field, Hint, DataTable, Modal } from '@/components/gestion/UI'
 import { DynamicFields } from './MasterPage'
+import { NewBranchButton } from './BranchEditor'
 import InvoiceTemplateSettings from './InvoiceTemplateSettings'
 import AgendaRewardSettings from './AgendaRewardSettings'
 
@@ -29,7 +30,8 @@ export default function SettingsPage({onboarding=false}:{onboarding?:boolean}) {
  const change=(key:keyof Settings,value:string)=>setSettings(s=>({...s,[key]:value}))
  async function save(e:React.FormEvent) {e.preventDefault();if(await transact(onboarding?'/onboarding':'/configuracion','Guardar parámetros',settings.name,{type:'settings.save',settings}))navigate('/')}
  async function backup() {try{const snapshot=mode==='local'&&error?localStorage.getItem('sica.data.v1')||'':JSON.stringify(await exportBackup(),null,2);downloadBlob(`SICA-${mode==='server'?companyId+'-':''}copia-${new Date().toISOString().slice(0,10)}.json`,new Blob([snapshot],{type:'application/json'}))}catch(e){notify(`Error: ${e instanceof Error?e.message:'No se pudo generar la copia.'}`)}}
- return <Page title={onboarding?'Configuración inicial':'Parámetros del sistema'} subtitle="Ejemplo inicial: comercio textil, responsable inscripto, Tucumán. Podés adaptar cada parámetro a la empresa real.">
+ return <Page title={onboarding?'Configuración inicial':'Parámetros del sistema'} subtitle="Ejemplo inicial: comercio textil, responsable inscripto, Tucumán. Podés adaptar cada parámetro a la empresa real."
+  actions={!onboarding&&<NewBranchButton/>}>
  {!onboarding&&<InvoiceTemplateSettings/>}
  {!onboarding&&<AgendaRewardSettings/>}
  {onboarding&&<div className="setup-steps">{steps.map((s,i)=><button key={s} type="button" className={step===i?'active':''} onClick={()=>setStep(i)}><span>{i+1}</span>{s}</button>)}</div>}

@@ -19,7 +19,7 @@ export default function CommercialDocumentPreview({document,state,onClose,recycl
  const records=(document.fiscalHistory??(document.fiscal?[document.fiscal]:[]))
   .filter(record=>record.state==='aprobado')
   .sort((a,b)=>Number(b.environment==='produccion')-Number(a.environment==='produccion'))
- const [version,setVersion]=useState<string>(records[0]?.environment??'interno')
+ const [version,setVersion]=useState<string>(navigator.onLine===false&&deliveryPath?'interno':records[0]?.environment??'interno')
  const approved=records.find(record=>record.environment===version)
  return <Modal title={`Vista previa · ${document.number}`} onClose={onClose}>
   {records.length>0&&<Field label="Versión del comprobante">

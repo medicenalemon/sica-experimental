@@ -1,0 +1,9 @@
+.erp-panel.account-parties { overflow:visible; }
+.account-parties .panel-content { container-type:inline-size; }
+.account-parties .invoice-party-options {
+ width:max(100%, min(36rem, 100cqi));
+ overflow-wrap:anywhere;
+ white-space:normal;
+}
+.account-parties .invoice-party-options li { align-items:baseline; gap:16px; }
+.account-parties .invoice-party-options small { flex-shrink:0; max-width:30%; }

@@ -20,6 +20,7 @@ export interface TaxPerson {name:string;cuit:string}
 export interface TaxIdentity {version:1;origin:'Catálogo al registrar'|'Agente declarado en liquidación'|'Agente sin identificar';company:TaxPerson;counterparty:TaxPerson;unknownReason:string}
 export interface Payment { method: string; amount: number; treasuryId: string; reference: string; chequeId?: string; cardId?: string; cardDue?: string; tax?: string; jurisdiction?: string;agent?:TaxPerson;agentUnknownReason?:string;taxIdentity?:TaxIdentity }
 export interface Document {inventoryCostDate?:string;inventoryAfterBatchId?:string;
+  deductStock?: boolean;
   supplierReference?:string;
   marketplaceOrder?:{platform:import('./ecommerce').Marketplace;account:string;id:string;cancelled?:true};
   receiptSnapshot?:import('./receipt-print').ReceiptSnapshot;
@@ -130,7 +131,10 @@ export interface InventoryReceiptPosition {receiptId:string;number:string;date:s
 export interface InventoryInvoiceSettlement {receiptId:string;invoiceId:string;date:string;recognitionDate:string;estimatedValue:number;invoiceValue:number;difference:number;openingAssignment?:InventoryOpeningInvoice;lines:{branchId:string;accountId:string;amount:number}[]}
 export interface InventoryCostBatch extends InventoryCostInput {productionRecoveries?:ReturnType<typeof import('./production-recoverability').productionRecoveryReferences>;productionCorrectionId?:string;productionBridge?:import('./inventory-costing').InventoryProductionBridge;productionCosts?:ReturnType<typeof import('./production-costs').productionCostReferences>;reserve?:import('./inventory-recoverability').InventoryReservePreview;recoveries?:{id:string;number:string;date:string;review:string}[];inflation?:{id:string;number:string;date:string;review:string;postingId:string}[];receipts?:InventoryReceiptPosition[];settlements?:InventoryInvoiceSettlement[];returnSources?:InventoryReturnSource[];corrections?:InventoryCostCorrection[];id:string;number:string;method:'CPP';responsible:string;createdAt:string;sourceMoves:StockMove[];rows:InventoryCostRow[];balances:InventoryBalance[];entryIds:string[]}
 export interface Audit { id: string; at: string; user: string; action: string; detail: string }
-export interface ImportRun { id: string; at: string; name: string; type: string; total: number; ok: number; errors: { row: number; field: string; message: string }[]; user: string }
+export interface ImportRun {
+  id:string; at:string; name:string; type:string; total:number; ok:number
+  errors:import('./imports').ImportError[]; user:string; profileName?:string; priceListName?:string
+}
 export interface Settings {accountingCloseId?:string;
   localRegistration?:import('./local-company').LocalRegistration;
   invoiceTemplate?:import('./invoice-template').InvoiceTemplate;
@@ -142,6 +146,12 @@ export interface Settings {accountingCloseId?:string;
   onboarding: boolean; accountMap: Record<string, string>; accountingStandard: string;
 }
 export interface State {
+  importProfiles?:import('./imports').ImportProfile[]
+  // Read-only projections for sales screens without access to the underlying records.
+  salesStockBalances?: Pick<StockMove,'productId'|'depositId'|'quantity'>[];
+  salesOrderSellers?: {id:string;name:string;archived?:boolean}[];
+  salesOrderDeliveries?: Record<string,{number:string;date:string;lines:Pick<Line,'productId'|'quantity'>[]}[]>;
+  salesInvoiceReferences?: Record<string,string>;
   notePrintReferences?:Record<string,Pick<Document,'number'|'date'>>;
   agendaRewardNotices?:import('./agenda').AgendaRewardNotice[];
   operationRewards?:import('./agenda').OperationReward[];

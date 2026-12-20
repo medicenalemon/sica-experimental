@@ -1,7 +1,9 @@
 import { reserveDocumentNumber } from './document-numbering'
-import { assertDate } from './engine'
+import { assertDate, assertStockCostDate } from './engine'
+import { validateInvoiceStock } from './document-rules'
+import { assertStockOutflow } from './stock-transfers'
 import { assertTreasuryCredit, assertTreasuryWithdrawal, sumMoney } from './treasury-model'
-import type { Cheque, Document, Entry, Master, State, TreasuryMove } from './types'
+import type { Cheque, Document, Entry, Master, State, StockMove, TreasuryMove } from './types'
 
 export const recyclableOperationPaths = {
  'factura-venta': '/clientes/ventas',
@@ -25,6 +27,8 @@ export interface OperationSnapshot {
  documents: Document[]
  entries: Entry[]
  moves: TreasuryMove[]
+ stockMoves?: StockMove[]
+ stockPosition?: number
  commissions: Master[]
  chequeChanges: ChequeChange[]
 }
@@ -118,7 +122,9 @@ export function captureDocumentRemoval(state: State, document: Document): Operat
  if (state.cardSettlements?.some(c => c.items.some(item => item.receiptId === document.id))) {
   throw new Error('El cobro ya está incluido en una liquidación de tarjetas.')
  }
- if (state.stockMoves.some(m => ids.has(m.documentId))) throw new Error('El comprobante está vinculado a movimientos de stock.')
+ const stockMoves=state.stockMoves.filter(m=>ids.has(m.documentId))
+ validateInvoiceStock(state,document,stockMoves)
+ for(const move of stockMoves)assertStockCostDate(state,move.date)
  const entries = state.entries.filter(e => ids.has(e.documentId))
  if (documents.some(d => entries.filter(e => e.documentId === d.id).length !== 1)) {
   throw new Error('El comprobante tiene asientos posteriores o perdió su asiento de origen.')
@@ -126,6 +132,7 @@ export function captureDocumentRemoval(state: State, document: Document): Operat
  return {
   originId: document.id, documents, commissions, chequeChanges: collectChequeChanges(state, document),
   entries,
+  ...(stockMoves.length?{stockMoves,stockPosition:state.stockMoves.indexOf(stockMoves[0])}:{}),
   moves: state.treasuryMoves.filter(m => ids.has(m.documentId)),
  }
 }
@@ -179,6 +186,7 @@ export function removeOperation(state: State, snapshot: OperationSnapshot) {
  state.documents = state.documents.filter(d => !ids.has(d.id))
  state.entries = state.entries.filter(e => !ids.has(e.documentId))
  state.treasuryMoves = state.treasuryMoves.filter(m => !ids.has(m.documentId))
+ if(snapshot.stockMoves?.length)state.stockMoves=state.stockMoves.filter(m=>!ids.has(m.documentId))
  state.masters.commissions = state.masters.commissions.filter(c => !commissions.has(c.id))
  cheques.forEach((c, index) => setChequeLink(c, snapshot.chequeChanges[index].before))
 }
@@ -194,6 +202,7 @@ export function restoreOperation(state: State, snapshot: OperationSnapshot) {
    (d.kind === 'factura' && active.kind === 'factura' && d.sourceId && d.sourceId === active.sourceId))) ||
   state.entries.some(e => ids.has(e.documentId) || snapshot.entries.some(saved => saved.id === e.id)) ||
   state.treasuryMoves.some(m => ids.has(m.documentId) || snapshot.moves.some(saved => saved.id === m.id)) ||
+  state.stockMoves.some(m => ids.has(m.documentId) || snapshot.stockMoves?.some(saved => saved.id === m.id)) ||
   state.masters.commissions.some(c => snapshot.commissions.some(saved => saved.id === c.id))) {
   throw new Error('La referencia o el origen de la operación ya están en uso.')
  }
@@ -208,6 +217,15 @@ export function restoreOperation(state: State, snapshot: OperationSnapshot) {
    }
   }
  }
+ const stockMoves=snapshot.stockMoves??[]
+ if(documents[0])validateInvoiceStock(state,documents[0],stockMoves)
+ for(const move of stockMoves){
+  assertStockCostDate(state,move.date)
+  const product=state.products.find(p=>p.id===move.productId&&p.kind==='Producto')
+  if(!product||!state.masters.deposits.some(d=>d.id===move.depositId&&d.branchId===move.branchId&&d.active!==false))throw new Error('El producto o depósito de la factura ya no está disponible.')
+  assertStockOutflow(state,product.id,move.depositId,move.date,-move.quantity,product.negative,product.sku)
+ }
+ if(stockMoves.length)state.stockMoves.splice(snapshot.stockPosition??state.stockMoves.length,0,...structuredClone(stockMoves))
  state.documents.push(...structuredClone(documents))
  state.entries.push(...structuredClone(snapshot.entries))
  state.treasuryMoves.push(...structuredClone(snapshot.moves))

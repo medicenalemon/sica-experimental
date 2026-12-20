@@ -108,7 +108,7 @@ test('invoice models keep A4, fiscal text and the same scannable QR across compa
   assert.ok(Math.abs(doc.internal.pageSize.getWidth()-210)<0.1)
   assert.ok(Math.abs(doc.internal.pageSize.getHeight()-297)<0.1)
   const text=pdfText(doc)
-  for(const value of ['A CONSUMIDOR FINAL','IVA Contenido: 42,00 ARS','Otros Impuestos Nacionales Indirectos: 0,00 ARS','TOTAL: 242,00 ARS','12345678901234','SIN VALIDEZ FISCAL'])assert.ok(text.includes(value),value)
+  for(const value of ['A CONSUMIDOR FINAL','IVA Contenido: 42,00 ARS','Otros Impuestos Nacionales Indirectos: 0,00 ARS','TOTAL','242,00','12345678901234','SIN VALIDEZ FISCAL'])assert.ok(text.includes(value),value)
   const prefix=join(dir,`invoice-${model}`),path=prefix+'.pdf';writeFileSync(path,Buffer.from(doc.output('arraybuffer')))
   const render=spawnSync('pdftoppm',['-f','1','-singlefile','-r','185','-png',path,prefix],{timeout:30000})
   assert.ifError(render.error);assert.equal(render.status,0,render.stderr?.toString())
@@ -175,7 +175,7 @@ test('final annual statements after current process recovery export reconciled f
 
 
 test('production and simulation PDFs keep original data, sale terms, observations and differentiated environment labels',async()=>{
- for(const letter of ['A','B','C']){const {request,record}=printFixture(letter);request.environment='produccion';request.snapshot.issuer.iibbRegistration='Inscripción sintética 123';request.snapshot.issuer.activityStart='2020-01-01';request.snapshot.receiver.address='Domicilio sintético del receptor';request.snapshot.saleTerms='Cuenta corriente de ensayo';if(letter==='B')request.snapshot.nationalIndirect={amount:0,reference:'Sin otros impuestos nacionales indirectos en el ensayo'};const production={...record,environment:'produccion',messages:['Observación sintética conservada']},simulation={...production,simulated:true},real=await buildFiscalPdf(request,production),testPdf=await buildFiscalPdf(request,simulation),realText=pdfText(real.doc),testText=pdfText(testPdf.doc);assert.ok(realText.includes('ORIGINAL - COMPROBANTE'));assert.ok(!realText.includes('HOMOLOGACI'));assert.ok(testText.includes('SIMULACI'));assert.ok(testText.includes('SIN VALIDEZ FISCAL'));for(const text of [realText,testText]){assert.ok(text.includes('CONDICI'));assert.ok(text.includes('Cuenta corriente de ensayo'));assert.ok(text.includes('Observación sintética conservada'));assert.ok(text.includes('12345678901234'));assert.ok(text.includes('Inscripción sintética 123'))}assert.deepEqual(real.model.payload,testPdf.model.payload);assert.throws(()=>fiscalPrintModel({...request,environment:'homologacion'},production),/ambiente/)}
+ for(const letter of ['A','B','C']){const {request,record}=printFixture(letter);request.environment='produccion';request.snapshot.issuer.iibbRegistration='Inscripción sintética 123';request.snapshot.issuer.activityStart='2020-01-01';request.snapshot.receiver.address='Domicilio sintético del receptor';request.snapshot.saleTerms='Cuenta corriente de ensayo';if(letter==='B')request.snapshot.nationalIndirect={amount:0,reference:'Sin otros impuestos nacionales indirectos en el ensayo'};const production={...record,environment:'produccion',messages:['Observación sintética conservada']},simulation={...production,simulated:true},real=await buildFiscalPdf(request,production),testPdf=await buildFiscalPdf(request,simulation),realText=pdfText(real.doc),testText=pdfText(testPdf.doc);assert.ok(realText.includes('ORIGINAL - COMPROBANTE'));assert.ok(!realText.includes('HOMOLOGACI'));assert.ok(testText.includes('SIMULACI'));assert.ok(testText.includes('SIN VALIDEZ FISCAL'));for(const text of [realText,testText]){assert.ok(text.includes('Condiciones de venta'));assert.ok(text.includes('Cuenta corriente de ensayo'));assert.ok(text.includes('Observación sintética conservada'));assert.ok(text.includes('12345678901234'));assert.ok(text.includes('Inscripción sintética 123'))}assert.deepEqual(real.model.payload,testPdf.model.payload);assert.throws(()=>fiscalPrintModel({...request,environment:'homologacion'},production),/ambiente/)}
 })
 test('monotributo A representation includes the mandatory credit legend using the frozen receptor condition',async()=>{
  const {request,record}=printFixture('A');request.snapshot.receiver.iva='Responsable Monotributo';request.detail.CondicionIVAReceptorId=6;const {doc,model}=await buildFiscalPdf(request,record),text=pdfText(doc);assert.equal(model.legends.length,1);assert.ok(text.includes('Sostenimiento e Inclusión Fiscal'));assert.ok(text.includes('27.618'));assert.ok(text.includes('crédito fiscal discriminado'));const ordinary=structuredClone(request);ordinary.snapshot.receiver.iva='Responsable Inscripto';assert.deepEqual(fiscalPrintModel(ordinary,record).legends,[])
@@ -229,10 +229,10 @@ test('gray and white fiscal invoices retain contrasting headings, table and tota
    }
    const accent=color==='blanco'?'0.2 0.255 0.333 rg':'0.278 0.333 0.412 rg'
    const onFill=color==='blanco'?accent:'1. g'
-   assert.equal(textColor('SIMULACIÓN DE PRODUCCIÓN'),model==='compacto'?accent:onFill)
-   assert.equal(textColor('EMISOR'),accent)
-   assert.equal(textColor('TOTAL:'),accent)
-   if(model==='moderno')assert.equal(textColor('Descripción / unidad'),onFill)
+   assert.equal(textColor('SIMULACIÓN DE PRODUCCIÓN'),'0.059 0.09 0.165 rg')
+   assert.equal(textColor('Cliente'),model==='moderno'?onFill:'0.059 0.09 0.165 rg')
+   assert.equal(textColor('TOTAL'),onFill)
+   assert.equal(textColor('Monto IVA'),onFill)
   }
  }
 })
@@ -254,9 +254,9 @@ test('sales invoice PDFs print amounts in words and the VAT presentation for A, 
  const fiscalA=pdfText((await buildFiscalPdf(withRates,record)).doc)
  const internalA=pdfText(await buildCommercialPdf(s,document,receiptFonts))
  for(const text of [fiscalA,internalA]){
-  assert.match(text,/Importe en letras:\s+cuatrocientos sesenta y tres pesos/i)
-  assert.match(text,/IVA 10,5\s*%\s*·\s*Base 200,00 ARS/)
-  assert.match(text,/IVA 21\s*%\s*·\s*Base 200,00 ARS/)
+  assert.match(text,/Importe en letras[\s\S]*cuatrocientos sesenta y tres pesos/i)
+  assert.match(text,/IVA 10,5\s*%\s*·\s*Base 200,00\s+ARS/)
+  assert.match(text,/IVA 21\s*%\s*·\s*Base 200,00\s+ARS/)
  }
  const b=printFixture('B'),c=printFixture('C')
  const fiscalB=pdfText((await buildFiscalPdf(b.request,b.record)).doc)
@@ -266,7 +266,7 @@ test('sales invoice PDFs print amounts in words and the VAT presentation for A, 
  const base=c.s.documents.find(item=>item.id===c.request.documentId)
  const internalX=pdfText(await buildCommercialPdf(c.s,{...base,letter:'X',fiscalStatus:'interno'},receiptFonts))
  for(const text of [fiscalC,internalX]){
-  assert.match(text,/Importe en letras:\s+doscientos pesos/i)
+  assert.match(text,/Importe en letras[\s\S]*doscientos pesos/i)
   assert.match(text,/IVA: Sin cargo/)
   assert.doesNotMatch(text,/21\s*%|IVA Contenido/)
  }
@@ -284,10 +284,10 @@ test('a pending sales invoice uses the selected example layout without a fiscal 
  exampleRequest.snapshot.receiver.address='Domicilio de ensayo'
  exampleRequest.snapshot.saleTerms='Contado'
  const drawing=doc=>doc.internal.pages[1].slice(0,doc.internal.pages[1].findIndex(command=>command.startsWith('BT\n')))
- const letterBox=doc=>doc.internal.pages[1].find(command=>{
+ const numberPanel=doc=>drawing(doc).some(command=>{
   const [x,,width,height,shape]=command.split(' ')
   const scale=doc.internal.scaleFactor
-  return shape==='re'&&Math.abs(Number(x)/scale-94)<0.01&&Math.abs(Number(width)/scale-22)<0.01&&Math.abs(Number(height)/scale+25)<0.01
+  return shape==='re'?Math.abs(Number(x)/scale-125)<0.01&&Math.abs(Number(width)/scale-75)<0.01&&Math.abs(Number(height)/scale+13)<0.01:command.endsWith(' m')&&Math.abs(Number(x)/scale-127)<0.01
  })
  for(const model of ['clasico','moderno','compacto']){
   for(const color of ['bordo','gris','blanco']){
@@ -296,11 +296,11 @@ test('a pending sales invoice uses the selected example layout without a fiscal 
    const {doc:example}=await buildFiscalPdf(exampleRequest,{...record,environment:'produccion',simulated:true},s.settings.invoiceTemplate,true)
    const {doc:testing}=await buildFiscalPdf(request,record,s.settings.invoiceTemplate)
    assert.deepEqual(drawing(invoice),drawing(example),`${model} ${color}`)
-   assert.ok(letterBox(example))
-   assert.equal(letterBox(testing),letterBox(example),`${model} ${color}`)
-   assert.equal(invoice.internal.pages[1].some(command=>command.endsWith(' c')),model==='moderno')
+   assert.ok(numberPanel(example))
+   assert.deepEqual(drawing(testing),drawing(example),`${model} ${color}`)
+   assert.equal(invoice.internal.pages[1].some(command=>command.endsWith(' c')),model!=='compacto')
    const output=pdfText(invoice)
-   for(const label of ['COPIA INTERNA - SIN VALIDEZ FISCAL',document.number,'Pendiente de autorización ARCA.','Sin QR fiscal','242,00'])assert.ok(output.includes(label),label)
+   for(const label of ['COPIA INTERNA - SIN VALIDEZ FISCAL',document.number,'Pendiente de autorización ARCA.','Monto IVA','Condiciones de venta','Gracias por su compra','242,00'])assert.ok(output.includes(label),label)
    assert.ok(!output.includes('12345678901234'))
   }
  }
@@ -433,4 +433,83 @@ test('bundled catalog workbooks match the import contracts and accept complete r
  assert.equal(grandchild.name,'Variante negra')
  assert.equal(grandchild.barcode,'000000491')
  assert.equal(state.products.length,3)
+})
+
+test('import reports preserve the actual first sheet, cell, product and reason in a downloadable workbook',async()=>{
+ const {default:ExcelJS}=await import('exceljs')
+ const {prepareImport,processImport,importErrorRows}=await import(pathToFileURL(join(dir,'imports.mjs')).href)
+ const spec=importSpecs.find(item=>item.id==='productos'),s=initialState()
+ const input=new ExcelJS.Workbook(),sheet=input.addWorksheet('Catálogo diciembre')
+ const headers=importTemplateHeaders(spec)
+ // A moved column beyond Z and a blank data row must preserve the physical Excel coordinates.
+ const moved=[...headers.filter(k=>k!=='Rubro (O)'),...Array.from({length:10},(_,i)=>'Aux '+i),'Rubro (O)']
+ sheet.addRow(moved)
+ for(const [n,sku,category] of [[2,'BASE-OK','Textil'],[4,'BASE-MAL','']]){
+  const values={'SKU Base (O)':sku,'Descripcion (O)':'Remera '+n,'Rubro (O)':category,'Acepta Stock Negativo (O)':'No','Utiliza variantes Si/No (O)':'Sí'}
+  sheet.getRow(n).values=moved.map(header=>values[header]??'')
+ }
+ input.addWorksheet('Ignorada').addRow(['No pertenece al modelo'])
+ const data=prepareImport(spec,await readXlsx(new File([await input.xlsx.writeBuffer()],'catalogo.xlsx')))
+ assert.deepEqual(data.errors,[])
+ const outcome=processImport(s,spec,data.records,'Administrador General',true,data.markedFields,undefined,data.source)
+ assert.deepEqual(outcome.validRows,[2]);assert.deepEqual(s.products.map(item=>item.sku),['BASE-OK'])
+ const report=await readXlsx(new File([await buildXlsx(importErrorRows(outcome.errors,spec))],'Errores.xlsx'))
+ assert.deepEqual(report.rows,[{__row:'2',Hoja:'Catálogo diciembre',Fila:'4',Columna:'AA',Celda:'AA4',Campo:'Rubro',SKU:'BASE-MAL',Producto:'Remera 4',Motivo:'Campo obligatorio vacío.'}])
+})
+
+test('structural import problems produce XLSX-ready diagnostics before any domain write',async()=>{
+ const {default:ExcelJS}=await import('exceljs')
+ const {prepareImport,importErrorRows}=await import(pathToFileURL(join(dir,'imports.mjs')).href)
+ const {XlsxError}=await import(pathToFileURL(join(dir,'files.mjs')).href)
+ const spec=importSpecs.find(item=>item.id==='variantes')
+ const b=new ExcelJS.Workbook(),sheet=b.addWorksheet('Variantes')
+ const read=async()=>readXlsx(new File([await b.xlsx.writeBuffer()],'prueba.xlsx'))
+ sheet.addRow(['SKU Madre (O)','Hijo (O)','Hijo (O)','Descripcion (O)'])
+ await assert.rejects(read(),e=>e instanceof XlsxError&&importErrorRows(e.issues)[0].Celda==='C1')
+ sheet.getCell('C1').value='SKU Hijo'
+ const duplicate=prepareImport(spec,await read())
+ assert.equal(importErrorRows(duplicate.errors)[0].Celda,'C1')
+ sheet.getCell('C1').value='Nieto';sheet.getCell('D1').value='Faltante'
+ const absent=prepareImport(spec,await read())
+ assert.equal(absent.errors[0].row,1);assert.equal(absent.errors[0].field,'Descripcion')
+ assert.equal(absent.records.length,0)
+ sheet.getCell('D1').value='Descripcion (O)'
+ assert.match(prepareImport(spec,await read()).errors[0].message,/no tiene filas/)
+ sheet.getCell('B5').value={formula:'1+2',result:3}
+ await assert.rejects(read(),e=>e instanceof XlsxError&&importErrorRows(e.issues)[0].Celda==='B5')
+ await assert.rejects(readXlsx(new File(['dañado'],'prueba.xlsx')),/XLSX válido/)
+})
+
+test('a formula in an optional cell rejects its row without discarding independent valid rows',async()=>{
+ const {default:ExcelJS}=await import('exceljs')
+ const {prepareImport,processImport,importErrorRows}=await import(pathToFileURL(join(dir,'imports.mjs')).href)
+ const spec=importSpecs.find(item=>item.id==='productos'),state=initialState()
+ const b=new ExcelJS.Workbook(),sheet=b.addWorksheet('Catálogo')
+ sheet.addRow(importTemplateHeaders(spec))
+ sheet.addRow(['MALO','Fórmula en precio','','Textil','','','','','','No','','','No','',''])
+ sheet.getCell('O2').value={formula:'1+2',result:3}
+ sheet.addRow(['BUENO','Datos correctos','','Textil','','','','','','No','','','No'])
+ const data=prepareImport(spec,await readXlsx(new File([await b.xlsx.writeBuffer()],'archivo.xlsx'),{collectCellErrors:true}))
+ const preview=processImport(state,spec,data.records,'Administrador General',true,data.markedFields,undefined,JSON.parse(JSON.stringify(data.source)))
+ assert.deepEqual(preview.validRows,[3])
+ assert.deepEqual(state.products.map(p=>p.sku),['BUENO'])
+ const [issue]=importErrorRows(preview.errors,spec)
+ assert.equal(issue.Celda,'O2');assert.equal(issue.SKU,'MALO');assert.match(issue.Motivo,/fórmulas/)
+})
+test('invoice A places discounted row VAT between the rate and the net subtotal, leaving exempt VAT empty',async()=>{
+ const {s,request,record}=printFixture('A',3)
+ const d=s.documents.find(item=>item.id===request.documentId)
+ d.lines=d.lines.map((line,index)=>({...line,description:'Producto '+index,price:100000,discount:10,tax:['21','10.5','Exento'][index]}))
+ Object.assign(d,receiptEngine.totals(d.lines,'A'))
+ const r=numberedRequest(buildFiscalRequest(s,d.id),record.number)
+ for(const doc of [await buildCommercialPdf(s,d,receiptFonts),(await buildFiscalPdf(r,record,undefined,false,receiptFonts)).doc]){
+  const result=spawnSync('pdftotext',['-layout','-','-'],{input:Buffer.from(doc.output('arraybuffer')),encoding:'utf8',timeout:20000})
+  assert.equal(result.status,0)
+  const output=result.stdout.replace(/[ \t]+/g,' ')
+  assert.match(output,/Cant\. Código Descripción Precio unit\. Bonif\. IVA Monto IVA Subtotal/)
+  assert.match(output,/PRINT-0 .*10 % 21 % \$ 378,00 \$ 1.800,00/)
+  assert.match(output,/PRINT-1 .*10 % 10,5 % \$ 189,00 \$ 1.800,00/)
+  assert.match(output,/PRINT-2 .*10 % Exento \$ 1.800,00/)
+  assert.match(output,/TOTAL \$ 5.967,00/)
+ }
 })

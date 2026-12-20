@@ -1,8 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
-import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFWorker, RenderTask } from 'pdfjs-dist'
 
 import type { PdfFile } from './usePdfFile'
+
+// Reuse an initialized worker across previews, even after the app loses connectivity.
+let viewer:Promise<{api:typeof import('pdfjs-dist');worker:PDFWorker}>|undefined
+export function preparePdfPreview(){
+ if(!viewer)viewer=Promise.all([
+  import('pdfjs-dist/legacy/build/pdf.mjs'),
+  import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
+ ]).then(async ([api,url])=>{
+  api.GlobalWorkerOptions.workerSrc=url.default
+  const worker=new api.PDFWorker()
+  await worker.promise
+  return {api,worker}
+ }).catch(error=>{viewer=undefined;throw error})
+ return viewer
+}
 
 export function PdfPreview({file,error,label='Vista previa del PDF'}:{file?:PdfFile;error?:string;label?:string}) {
  if(error)return <p className="form-error" role="alert">{error}</p>
@@ -31,14 +46,9 @@ function PdfPages({blob,label}:{blob:Blob;label:string}) {
   let active=true
   let task:ReturnType<typeof import('pdfjs-dist').getDocument>|undefined
   void (async()=>{
-   const [api,worker,bytes]=await Promise.all([
-    import('pdfjs-dist/legacy/build/pdf.mjs'),
-    import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
-    blob.arrayBuffer(),
-   ])
+   const [{api,worker},bytes]=await Promise.all([preparePdfPreview(),blob.arrayBuffer()])
    if(!active)return
-   api.GlobalWorkerOptions.workerSrc=worker.default
-   task=api.getDocument({data:new Uint8Array(bytes),useWasm:false,disableWorkerRendering:true})
+   task=api.getDocument({data:new Uint8Array(bytes),worker,useWasm:false,disableWorkerRendering:true})
    const doc=await task.promise
    if(active){setPage(1);setLoaded({blob,doc})}
   })().catch(()=>{if(active)setLoaded({blob,error:'No se pudo mostrar la vista previa del PDF.'})})

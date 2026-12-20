@@ -1666,9 +1666,82 @@ test('operational recycle HTTP scopes snapshots, preserves fiscal requests, and 
   assert.deepEqual(repository.read().state.entries.find(e=>e.id===originalJournal.id),originalJournal)
   assert.equal((await call(`recycle-bin/${item.id}`,operator)).status,404)
   assert.equal((await invoke(operator,{type:'recycle.restore',id:item.id})).status,400)
+  const {stock}=await import('../.server/domain/engine.js')
+  const productId=local.lines[0].productId,qty=local.lines[0].quantity,initial=stock(repository.read().state,productId,local.depositId)
+  const direct=await invoke(operator,{type:'document.create',document:{...local,deductStock:true}})
+  assert.equal(direct.status,200,direct.json.error)
+  const newSale=repository.read().state.documents.at(-1)
+  assert.ok(newSale.deductStock)
+  assert.equal(stock(direct.json.state,productId,local.depositId),initial-qty)
+  const removed=await invoke(operator,{type:'recycle.document',id:newSale.id})
+  assert.equal(removed.status,200,removed.json.error)
+  assert.equal(stock(removed.json.state,productId,local.depositId),initial)
+  const undone=await invoke(operator,{type:'recycle.restore',id:removed.json.state.recycleBin[0].id})
+  assert.equal(undone.status,200,undone.json.error)
+  assert.equal(stock(undone.json.state,productId,local.depositId),initial-qty)
+  assert.equal(repository.read().state.stockMoves.filter(m=>m.documentId===newSale.id).length,1)
   repository.verifyAudit()
  } finally {
   await new Promise(resolve=>instance.server.close(resolve))
   await instance.close()
  }
+})
+
+test('sales-only profiles receive stock and delivery summaries without the private supplier, invoice or ledger',async()=>{
+ const {projectState}=await import('../server/public-state.mjs')
+ const {initialState}=await import('../.server/domain/seed.js')
+ const {loadTextileDemo}=await import('../.server/domain/demo.js')
+ const {createDocument,salesOrderSellers,salesInvoiceLines,salesInvoiceReference,remainingLines,stock}=await import('../.server/domain/engine.js')
+ const state=initialState()
+ loadTextileDemo(state)
+ const party=state.parties.find(p=>p.side==='cliente'),product=state.products.find(p=>p.sku==='REM-M-NEG')
+ const input={kind:'pedido',side:'cliente',letter:'X',date:operationDate,due:operationDate,branchId:'central',partyId:party.id,lines:[{productId:product.id,description:product.name,quantity:5,unit:product.unit,price:0,tax:'21',discount:0}],payments:[],perceptions:0,sourceId:'',allocations:[],observations:'',responsible:'Test',costCenter:'',depositId:'principal',official:false,valued:false,seller:party.seller,priceList:'general'}
+ const post=overrides=>createDocument(state,{...input,...overrides},'Administrador General')
+ const order=post({}),slip=post({kind:'remito',sourceId:order.id,lines:[{...input.lines[0],quantity:2}]})
+ const invoice=post({kind:'factura',letter:'A',valued:true,sourceId:slip.id,lines:salesInvoiceLines(state,slip,'A')})
+ const project=permission=>projectState({revision:0,state:structuredClone(state)},{userId:'limited',name:'Usuario de prueba',role:'Personalizado',permissions:[permission]},{decorate:({documents})=>{
+  for(const d of documents)if(d.id===invoice.id)d.fiscal={environment:'produccion',state:'aprobado',point:8,number:11,cae:'12345678901234'}
+ }}).state
+ const orders=project('/clientes/pedidos')
+ assert.equal(orders.parties.length,1)
+ assert.equal(orders.parties[0].seller,party.seller)
+ assert.equal(salesOrderSellers(orders)[0].id,party.seller)
+ assert.deepEqual(Object.keys(salesOrderSellers(orders)[0]).sort(),['archived','id','name'])
+ assert.deepEqual(orders.documents.map(d=>d.id),[order.id])
+ assert.equal(remainingLines(orders,orders.documents[0])[0].quantity,3)
+ assert.deepEqual(Object.keys(orders.salesOrderDeliveries[order.id][0].lines[0]).sort(),['productId','quantity'])
+ const slips=project('/clientes/remitos')
+ assert.deepEqual(slips.documents.map(d=>d.id),[slip.id])
+ assert.equal(salesInvoiceReference(slips,slip),'A 00008-00000011')
+ assert.equal(JSON.stringify(slips).includes('12345678901234'),false)
+ const sales=project('/clientes/ventas')
+ assert.deepEqual(sales.documents.map(d=>d.id),[invoice.id])
+ for(const view of [orders,slips,sales]){
+  assert.equal(view.stockMoves.length,0)
+  assert.equal(view.entries.length,0)
+  assert.equal(stock(view,product.id,'principal'),38)
+  assert.ok(view.masters.variants.length)
+ }
+ const notes=project('/herramientas/notas')
+ for(const key of ['salesOrderSellers','salesStockBalances','salesOrderDeliveries','salesInvoiceReferences'])assert.equal(notes[key],undefined)
+})
+
+test('named imports remain limited to their permission and do not grant access to history or price profiles',async()=>{
+ const {projectState}=await import('../server/public-state.mjs')
+ const {initialState}=await import('../.server/domain/seed.js')
+ const {executeCommand}=await import('../.server/domain/commands.js')
+ const state=initialState(),manager={userId:'admin',name:'Administrador',role:'Administrador General',permissions:[]}
+ for(const specId of ['productos','variantes','precios']){
+  await executeCommand(state,manager,{type:'import.profile',specId,name:'Datos de '+specId,...(specId==='precios'?{target:{branchId:'central',listId:'general'}}:{})})
+ }
+ await executeCommand(state,manager,{type:'import.run',specId:'productos',profileId:state.importProfiles[0].id,filename:'catalogo.xlsx',
+  rows:[{__row:'2',SKU:'BASE-OK',Descripcion:'Prueba',Rubro:'Textil','Acepta Stock Negativo':'No','Utiliza variantes':'Sí'}]})
+ const project=permission=>projectState({revision:1,state:structuredClone(state)},{userId:'limitado',name:'Solo lectura',role:'Personalizado',permissions:['seleccion',permission]}).state
+ const products=project('/importaciones/productos')
+ assert.deepEqual(products.importProfiles.map(item=>item.specId),['productos'])
+ assert.equal(products.imports.length,0)
+ assert.deepEqual(project('/herramientas/notas').importProfiles,[])
+ const history=project('/importaciones/historial')
+ assert.deepEqual(history.importProfiles,[])
+ assert.equal(history.imports[0].profileName,'Datos de productos')
 })

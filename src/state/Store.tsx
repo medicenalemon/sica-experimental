@@ -14,6 +14,7 @@ import { uid } from '@/domain/constants'
 import { validateState } from '@/domain/validation'
 import type {CompanyChoice} from './context'
 import { Context } from './context'
+import { useBranchSelection } from './useBranchSelection'
 
 import {advanceLocalSetup,createLocalCompany} from '@/domain/local-company'
 import type {LocalCompanyRegistration,LocalSetupChange} from '@/domain/local-company'
@@ -36,12 +37,13 @@ export function StoreProvider({children}:{children:ReactNode}) {
  const [companyId,setCompany]=useState(mode==='local'?savedLocalCompany:savedCompany)
  const [companies,setCompanies]=useState<CompanyChoice[]>(()=>mode==='local'?listLocalCompanies():[])
  const [initial]=useState(()=>mode==='local'?readLocalState(companyId):{data:initialState(),error:''})
- const [data,setData]=useState(initial.data),[error,setError]=useState(initial.error),[storedSession,setSession]=useState<Session|null>(()=>mode==='local'?readLocalSession(companyId):null),[remoteSession,setRemote]=useState<Session|null>(null),[branch,setBranch]=useState('all'),[notification,setNotification]=useState({message:'',duration:6000}),[ready,setReady]=useState(mode==='local'),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0)
+ const [data,setData]=useState(initial.data),[error,setError]=useState(initial.error),[storedSession,setSession]=useState<Session|null>(()=>mode==='local'?readLocalSession(companyId):null),[remoteSession,setRemote]=useState<Session|null>(null),[notification,setNotification]=useState({message:'',duration:6000}),[ready,setReady]=useState(mode==='local'),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0)
  const companyRef=useRef(companyId)
  const epoch=useRef(0)
  const dataRef=useRef(data),revisionRef=useRef(0),csrfRef=useRef(''),pending=useRef(false),remoteRef=useRef<Session|null>(null)
  const currentUser=data.masters.users.find(u=>u.id===storedSession?.userId&&u.active)
  const session=mode==='server'?remoteSession:currentUser&&storedSession?{userId:currentUser.id,name:String(currentUser.name),role:currentUser.role as Session['role'],permissions:String(currentUser.permissions||'').split(',').map(p=>p.trim()).filter(Boolean)}:null
+ const {branch,setBranch}=useBranchSelection(mode,companyId,session?.userId,data.masters.branches)
  const notice=notification.message
  const notify=useCallback((message:string,duration=6000)=>setNotification({message,duration}),[])
  const localOnboardingPending=mode==='local'&&Boolean(companyId&&data.settings.localRegistration&&!data.settings.onboarding)
@@ -71,13 +73,12 @@ export function StoreProvider({children}:{children:ReactNode}) {
   dataRef.current=result.data
   setData(result.data)
   setError(result.error)
-  setBranch('all')
   setSession(null)
   notify('')
  }
  function changeCompany(id:string){
   epoch.current++;companyRef.current=id;setCompany(id);try{sessionStorage.setItem(COMPANY,id)}catch{ /* The company can still be selected for this tab. */ }
-  csrfRef.current='';remoteRef.current=null;setRemote(null);revisionRef.current=0;setRevision(0);setBranch('all');dataRef.current=initialState();setData(dataRef.current);setError('');notify('')
+  csrfRef.current='';remoteRef.current=null;setRemote(null);revisionRef.current=0;setRevision(0);dataRef.current=initialState();setData(dataRef.current);setError('');notify('')
  }
  async function reload() {if(mode==='local'){const result=readLocalState(companyRef.current);dataRef.current=result.data;setData(result.data);setError(result.error);return}const generation=epoch.current;try{const snapshot=await api<Snapshot>('state');if(generation===epoch.current)accept(snapshot)}catch(e){if(generation!==epoch.current)return;if(e instanceof NetworkError&&e.status===401){setRemote(null);remoteRef.current=null;csrfRef.current=''}else setError('No se pudo actualizar la base del servidor. Los cambios requieren conexión.')}}
  useEffect(()=>{if(!notification.message)return;const timer=setTimeout(()=>setNotification({message:'',duration:6000}),notification.duration);return()=>clearTimeout(timer)},[notification])
@@ -186,7 +187,7 @@ export function StoreProvider({children}:{children:ReactNode}) {
   finally{pending.current=false;setBusy(false)}
  }
  async function login(username:string,password:string,remember:boolean,terminalName='Navegador') {
-  if(mode==='server'){if(pending.current)return false;pending.current=true;setBusy(true);const generation=++epoch.current;try{const snapshot=await api<Snapshot>('login',{username,password,remember,terminalName});if(generation!==epoch.current)return false;revisionRef.current=0;setBranch('all');accept(snapshot);setReady(true);return true}catch(e){if(e instanceof NetworkError&&e.status===401)return false;throw e}finally{pending.current=false;setBusy(false)}}
+  if(mode==='server'){if(pending.current)return false;pending.current=true;setBusy(true);const generation=++epoch.current;try{const snapshot=await api<Snapshot>('login',{username,password,remember,terminalName});if(generation!==epoch.current)return false;revisionRef.current=0;accept(snapshot);setReady(true);return true}catch(e){if(e instanceof NetworkError&&e.status===401)return false;throw e}finally{pending.current=false;setBusy(false)}}
   if(pending.current||error&&companyRef.current)return false
   pending.current=true
   setBusy(true)

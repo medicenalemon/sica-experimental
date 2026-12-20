@@ -5,11 +5,12 @@ import type { Party } from '@/domain/types'
 const searchText = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es-AR').trim()
 
 export default function InvoicePartySelect({ label, parties, value, onChange }: {
- label: 'Cliente' | 'Proveedor'
+ label: 'Cliente' | 'Proveedor' | 'Contraparte'
  parties: Party[]
  value: string
  onChange: (id: string) => void
 }) {
+ const allowAll = label === 'Contraparte'
  const input = useRef<HTMLInputElement>(null)
  const listId = useId()
  const [draft, setDraft] = useState<{ parentValue: string; text: string } | null>(null)
@@ -24,19 +25,19 @@ export default function InvoicePartySelect({ label, parties, value, onChange }: 
  const active = expanded && results[activeIndex] ? `${listId}-${activeIndex}` : undefined
 
  useEffect(() => {
-  input.current?.setCustomValidity(query ? `Seleccioná ${label === 'Cliente' ? 'un cliente' : 'un proveedor'} de la lista.` : '')
- }, [query, label])
+  input.current?.setCustomValidity(!allowAll && query ? `Seleccioná ${label === 'Cliente' ? 'un cliente' : 'un proveedor'} de la lista.` : '')
+ }, [query, label, allowAll])
 
  useEffect(() => {
   if (active) document.getElementById(active)?.scrollIntoView({ block: 'nearest' })
  }, [active])
 
- function choose(party: Party) {
+ function choose(party?: Party) {
   setDraft(null)
   setOpen(false)
   setActiveIndex(-1)
   input.current?.setCustomValidity('')
-  onChange(party.id)
+  onChange(party?.id ?? '')
  }
 
  function keyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -60,13 +61,14 @@ export default function InvoicePartySelect({ label, parties, value, onChange }: 
 
  return <span className="invoice-party-select">
   <input ref={input} role="combobox" aria-label={label} aria-autocomplete="list" aria-expanded={expanded}
-   aria-controls={expanded ? listId : undefined} aria-activedescendant={active} autoComplete="off" required
-   placeholder="Escribí al menos 3 letras" value={query ?? selected?.name ?? ''} onKeyDown={keyDown}
+   aria-controls={expanded ? listId : undefined} aria-activedescendant={active} autoComplete="off" required={!allowAll}
+   placeholder={allowAll ? 'Todas · Escribí al menos 3 letras' : 'Escribí al menos 3 letras'} value={query ?? selected?.name ?? ''} onKeyDown={keyDown}
    onFocus={event => {
     setOpen(true)
     if (query === null) event.currentTarget.select()
-   }} onBlur={() => { setOpen(false); setActiveIndex(-1) }}
+   }} onBlur={() => { setOpen(false); setActiveIndex(-1); if (allowAll) setDraft(null) }}
    onChange={event => {
+    if (allowAll && !event.target.value.trim()) { choose(); return }
     setDraft({ parentValue: value, text: event.target.value })
     setActiveIndex(-1)
     setOpen(true)

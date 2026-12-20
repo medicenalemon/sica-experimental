@@ -14,7 +14,7 @@ export async function invoiceAttachment(repository,state,document,version){
    throw new ApiError(409,'El PDF fiscal requiere una autorización válida de ARCA en producción.')
   }
   const request={...JSON.parse(row.request),environment:record.environment}
-  pdf=await fiscalPdfFile(request,record,state.settings.invoiceTemplate)
+  pdf=await fiscalPdfFile(request,record,state.settings.invoiceTemplate,await loadInvoiceFonts())
   number=`${String(record.point).padStart(5,'0')}-${String(record.number).padStart(8,'0')}`
  }else{
   pdf=await commercialPdfFile(state,document,await loadInvoiceFonts())

@@ -45,11 +45,13 @@ import {validatePerceptionEvidence,validateDocumentTaxIdentity,validateTaxIdenti
 import {validateInventoryCosts} from './inventory-costing'
 import {validateInvoiceTemplate} from './invoice-template'
 import {validatePayrollTemplates} from './payroll-receipts'
+import {validateImportProfiles} from './imports'
 import {validateRecycleBin} from './recycle-bin'
 import {validateAgendaRewards} from './agenda'
 export function validateState(value:unknown): asserts value is State {
  if(!value||typeof value!=='object')throw new Error('La copia no contiene una base SICA.')
  const s=value as State
+ if(s.salesStockBalances!==undefined||s.salesInvoiceReferences!==undefined||s.salesOrderDeliveries!==undefined||s.salesOrderSellers!==undefined)throw new Error('Una vista parcial de ventas no es una copia operativa completa.')
  if(s.version!==1||!s.settings||typeof s.settings.name!=='string'||!s.masters)throw new Error('Versión o parámetros de copia inválidos.')
  for(const key of ['parties','products','documents','cheques','stockMoves','treasuryMoves','entries','audit','imports'] as const) {
   if(!Array.isArray(s[key]))throw new Error(`Falta la colección ${key}.`)
@@ -62,6 +64,7 @@ export function validateState(value:unknown): asserts value is State {
  if(s.settings.invoiceTemplate!==undefined)validateInvoiceTemplate(s.settings.invoiceTemplate)
  validateAgendaRewards(s)
  validatePayrollTemplates(s.payrollReceiptTemplates)
+ validateImportProfiles(s)
  if(s.retiredDocumentSequences!==undefined && (!s.retiredDocumentSequences || typeof s.retiredDocumentSequences!=='object' ||
   Array.isArray(s.retiredDocumentSequences) || Object.values(s.retiredDocumentSequences).some(sequence=>!Number.isSafeInteger(sequence)||sequence<1))) {
   throw new Error('La numeración conservada de comprobantes es inválida.')

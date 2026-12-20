@@ -12,6 +12,7 @@ export interface CommercialPrintContext {
   activityStart: string
   partyAddress: string
   partyIva: string
+  paymentMethod?: string
   saleTerms: string
  }
 }
@@ -33,6 +34,7 @@ export function commercialPrintContext(state: State, document: Document): Commer
    activityStart:String(branch?.activityStart || state.settings.activityStart || ''),
    partyAddress:customer?.address || '',
    partyIva:customer?.iva || '',
+   paymentMethod:customer?.paymentMethod || '',
    saleTerms:customer?.paymentTerms || '',
   }} : {}),
  }

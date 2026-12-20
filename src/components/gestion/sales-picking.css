@@ -1,0 +1,9 @@
+.sales-lookup { position:fixed; z-index:1100; padding:4px; max-height:min(250px,40vh); overflow:auto; border-radius:8px; border:1px solid #cbd5e1; background:white; color:#0f172a; box-shadow:0 8px 20px #0f172a20; font-size:13px; }
+.sales-lookup > div { padding:9px; overflow-wrap:anywhere; border-radius:5px; cursor:pointer; }
+.sales-lookup [aria-selected=true],.sales-lookup [role=option]:hover { background:#fff1e6; }
+.erp-table.editable.sales-detail td:first-child { min-width:155px; }
+.erp-table.editable.sales-detail td:nth-child(2) { min-width:235px; }
+.erp-table.editable.sales-detail.unvalued { min-width:670px; }
+.erp-table.sales-picking td { white-space:normal; overflow-wrap:anywhere; }
+.sales-picking input[type=number] { width:92px; padding:8px; border:1px solid #cbd5e1; border-radius:6px; }
+.sales-picking .sales-sort { padding:0; display:flex; align-items:center; gap:6px; border:none; color:inherit; font:inherit; background:none; cursor:pointer; }
