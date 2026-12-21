@@ -85,6 +85,12 @@ export default function AppLayout() {
   if(!input||!(target instanceof HTMLInputElement)||!uneditedZeros.current.delete(target))return
   if(/^\d/.test(input)&&target.value==='0')target.select()
  }
+ // Registration has its own full-page navigation until the company is ready.
+ if(onboardingPending)return <main aria-busy={busy}>
+  <Outlet/>
+  {error&&<div className="toast error" role="alert">{error}</div>}
+  {notice.startsWith('Error:')&&<div className="toast error" role="alert">{notice}</div>}
+ </main>
  return <div className="app-layout" onFocusCapture={event=>markInitialZero(event.target)}
   onKeyDownCapture={event=>{
    if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&/^(?:[0-9.,+-]|Backspace|Delete|ArrowUp|ArrowDown)$/.test(event.key))selectInitialZero(event.target,event.key)
@@ -115,8 +121,9 @@ export default function AppLayout() {
    <div className="environment-banner"><span className="status-dot"/>{mode==='server'?`Base compartida · Versión ${revision} · ${busy?'Guardando operación…':'Datos en el servidor'}`:'Entorno local · Datos guardados en este navegador'} · Consultá el estado fiscal de cada comprobante</div>
    {error&&<div className="hint error-banner" role="alert">{error}</div>}
    <Outlet/>
-   {!onboardingPending&&<><ToolShortcuts/><AgendaRewardCelebration/></>}
-   {notice&&<div className={`toast ${notice.startsWith('Error:')?'error':''}`} role="status" aria-live="polite" style={onboardingPending?{pointerEvents:'none',bottom:'auto',top:12}:undefined}>{notice}</div>}
+   <ToolShortcuts/>
+   <AgendaRewardCelebration/>
+   {notice&&<div className={`toast ${notice.startsWith('Error:')?'error':''}`} role="status" aria-live="polite">{notice}</div>}
   </main>
  </div>
 }
