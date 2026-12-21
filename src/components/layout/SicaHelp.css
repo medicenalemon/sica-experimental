@@ -142,3 +142,47 @@
   max-height: none;
  }
 }
+
+.app-topbar:has(.tool-shortcuts-toolbar) {
+ position:relative;
+ flex-wrap:wrap;
+}
+
+.tool-shortcuts.tool-shortcuts-toolbar {
+ position:static;
+ flex-direction:row;
+ align-items:center;
+ gap:12px;
+ margin-inline-start:auto;
+}
+
+.app-layout:has(.tool-shortcuts-toolbar) .toast { pointer-events:none; }
+
+.tool-shortcuts-toolbar .sica-help-trigger {
+ inline-size:44px;
+ block-size:44px;
+}
+
+.tool-shortcuts-toolbar .sica-help-trigger img {
+ inline-size:28px;
+ block-size:34px;
+}
+
+.tool-shortcuts-toolbar .sica-help-panel {
+ position:absolute;
+ z-index:90;
+ inset-block:calc(100% + 8px) auto;
+ inset-inline-end:max(12px, env(safe-area-inset-right));
+ width:min(390px, calc(100vw - 24px));
+ height:394px;
+ max-height:min(55dvh, 394px);
+}
+
+@media (max-height: 460px) {
+ .tool-shortcuts-toolbar .sica-help-panel {
+  position:fixed;
+  inset-block:max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom));
+  height:auto;
+  max-height:none;
+ }
+}
