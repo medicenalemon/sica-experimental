@@ -61,13 +61,19 @@ Los valores del ejemplo son ilustrativos. Guardá las credenciales como secretos
 ## Facturas de venta
 
 - En Ventas, **Enviar por Email** y **Enviar por WhatsApp** adjuntan el PDF al contacto registrado. Compartí la copia interna al guardar o el comprobante fiscal desde **Ver**, una vez autorizado en producción.
+- Para enviar automáticamente al guardar, agregá `"autoSendInvoices": true` en `statements` de esa empresa. Abarca facturas de venta y notas de crédito o débito. Usa los canales configurados y los contactos válidos de la ficha del cliente. El adjunto es la copia interna sin validez fiscal. La factura queda registrada si el proveedor rechaza el envío. La pantalla muestra el resultado por canal.
 - Si falta configurar un canal, **Abrir Email** o **Abrir WhatsApp** descarga el PDF y abre un borrador para adjuntarlo manualmente.
 - Para iniciar conversaciones por WhatsApp, `invoiceTemplate` admite una plantilla de utilidad aprobada con encabezado de documento y texto de cuerpo fijo. Usá un texto que cubra tanto comprobantes fiscales como copias internas. Sin esa plantilla, WhatsApp recibe el PDF como documento dentro de la ventana de atención. [Plantillas de WhatsApp](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-hsm/)
+
+### Guardado de PDF en la computadora
+
+Si abrís SICA en la misma computadora que ejecuta el servidor Node, configurá `SICA_LOCAL_PDF_DIRECTORY` con la ruta absoluta a la carpeta Descargas existente. El servidor debe escuchar en localhost. **Descargar PDF** guarda el archivo en esa carpeta y agrega un número si el nombre ya existe. En un despliegue remoto la descarga usa la carpeta configurada en el navegador. Una página de Ventas ya abierta puede generar copias internas con sus recursos cargados aunque se corte la conexión.
 
 ## Mercado Libre y Tiendanube
 
 - En **Integraciones por SKU**, vinculá el producto de SICA con el ID de publicación. Agregá el ID de variante si la publicación tiene varias. El SKU externo permite vincular una publicación que usa un código diferente al interno.
 - Configurá una sucursal, un depósito de esa sucursal y el cliente de SICA que recibirá los pedidos del canal. La sincronización consulta publicaciones vinculadas, importa pedidos pagados con un identificador externo único y registra cancelaciones. Un pedido cancelado deja de reservar stock. Si ya existe un remito, SICA conserva el movimiento y lo señala para revisión.
+- La pantalla de la tienda indica si hay que corregir la sucursal, el depósito, el cliente o la lista de precios. SICA valida esas referencias por empresa antes de consultar o publicar en la tienda.
 - Al activar `publishPrices`, SICA publica el precio base con el IVA que corresponda en la empresa. Podés indicar `priceList` con el ID de una lista de SICA. Para Mercado Libre, `priceMode: "standard"` usa la API de precios estándar para artículos sin variantes. El modo predeterminado actualiza la publicación tradicional. Usá una cuenta y publicaciones de Argentina.
 - Al activar `publishStock`, SICA publica las existencias del depósito asignado menos los pedidos pendientes de remitir en esa sucursal. Si la tienda tiene varias ubicaciones, indicá `locationId` con el ID del local en Tiendanube o de la tienda de Mercado Libre. En Mercado Libre el stock de Full se administra en la plataforma. SICA difiere la publicación de stock mientras falten pedidos por importar del mismo depósito.
 - Mercado Libre admite OAuth renovable con `clientId`, `clientSecret` y `refreshToken`, o un `accessToken` de prueba. Los tokens renovados se cifran con la clave de la empresa en el servidor. Al restaurar una copia lógica en otra instalación, volvé a autorizar la aplicación si hace falta.

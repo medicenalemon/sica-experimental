@@ -1,5 +1,5 @@
 import {dateTimeLabel} from '@/domain/constants'
-import { useEffect,useState } from 'react'
+import { useEffect,useRef,useState } from 'react'
 import type { FormEvent } from 'react'
 import { Page, Panel, Field, DataTable, Hint, Modal } from '@/components/gestion/UI'
 import { money, uid } from '@/domain/constants'
@@ -21,6 +21,16 @@ export default function EcommerceIntegrationsPage() {
  const platformSync=sync[platform as Marketplace]
  const active=Object.values(sync).some(item=>item.running)
  const configured=Object.values(sync).some(item=>item.configured)
+ const ready=Object.values(sync).some(item=>item.configured&&!item.configurationIssues?.length)
+ const lastCompleted=useRef<{companyId:string;time:string}|undefined>(undefined)
+ useEffect(()=>{
+  if(active)return
+  const time=Object.values(sync).map(item=>item.last?.at??'').sort().at(-1)
+  if(!time)return
+  const previous=lastCompleted.current
+  if(previous?.companyId===companyId&&previous.time!==time)void reload()
+  lastCompleted.current={companyId,time}
+ },[active,companyId,reload,sync])
  useEffect(()=>{
   if(mode!=='server')return
   let cancelled=false
@@ -35,7 +45,7 @@ export default function EcommerceIntegrationsPage() {
 
  async function synchronize(){
   setStarting(true)
-  try{setSync(await syncMarketplaces());void reload()}
+  try{const result=await syncMarketplaces();setSync(result);if(!Object.values(result).some(item=>item.running))void reload()}
   catch(error){notify(`Error: ${error instanceof Error?error.message:'No se pudo iniciar la sincronización.'}`)}
   finally{setStarting(false)}
  }
@@ -62,12 +72,15 @@ export default function EcommerceIntegrationsPage() {
  }
 
  return <Page title="Integraciones por SKU" subtitle="Vinculá artículos con sus publicaciones en Mercado Libre y Tiendanube." actions={<>
-  {configured&&session?.role==='Administrador General'&&<button type="button" className="button secondary" disabled={active||starting} onClick={()=>void synchronize()}>{active||starting?'Sincronizando…':'Sincronizar ahora'}</button>}
+  {configured&&session?.role==='Administrador General'&&<button type="button" className="button secondary" disabled={active||starting||!ready} onClick={()=>void synchronize()}>{active||starting?'Sincronizando…':'Sincronizar ahora'}</button>}
   <button className="button" type="button" disabled={busy} onClick={()=>setDraft({id:uid()})}>Nuevo vínculo</button>
  </>}>
   <Panel><div className="agenda-views" aria-label="Plataforma">{platforms.map(option=><button type="button" key={option} className="agenda-view" aria-pressed={platform===option} onClick={()=>setPlatform(option)}>{option}</button>)}</div></Panel>
   {connectionError&&<Hint>{connectionError}</Hint>}
   {platform!=='Otra'&&!platformSync?.configured&&!connectionError&&<Hint>La sincronización queda disponible al configurar la cuenta de la tienda en el servidor.</Hint>}
+  {!!platformSync?.configurationIssues?.length&&<Panel title="Configuración de la tienda">
+   <ul>{platformSync.configurationIssues.map(issue=><li key={issue}>{issue}</li>)}</ul>
+  </Panel>}
   {platformSync?.last&&<Panel title="Última sincronización">
    <p>{dateTimeLabel(platformSync.last.at)} · {platformSync.last.imported} pedidos incorporados · {platformSync.last.cancelled} cancelados</p>
    {platformSync.last.issues.length>0&&<ul>{platformSync.last.issues.map((issue,index)=><li key={index}>{issue}</li>)}</ul>}

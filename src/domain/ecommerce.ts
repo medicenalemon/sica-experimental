@@ -3,7 +3,7 @@ import type { Master, Product } from './types'
 export const ecommercePlatforms = ['Mercado Libre', 'Tiendanube'] as const
 export type Marketplace = typeof ecommercePlatforms[number]
 export type SyncedListing = {id:string;name?:string;status?:string;sku?:string;url?:string;price?:number;stock?:number;error?:string}
-export type MarketplaceSync = {configured:boolean;running:boolean;last?:{at:string;imported:number;cancelled:number;orders:number;listings:SyncedListing[];issues:string[]}}
+export type MarketplaceSync = {configured:boolean;running:boolean;configurationIssues?:string[];last?:{at:string;imported:number;cancelled:number;orders:number;listings:SyncedListing[];issues:string[]}}
 
 export function ecommercePlatform(value: unknown) {
  return value === 'Tienda Nube' ? 'Tiendanube' : value

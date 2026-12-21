@@ -6,9 +6,11 @@ import type {FiscalOptions,FiscalRequest} from '@/domain/fiscal'
 import { useRef, useState, useEffect, useCallback } from 'react'
 import type { ReactNode } from 'react'
 import type { State, Session } from '@/domain/types'
+import type { InvoiceDeliveryVersion,StatementDeliveryResult } from '@/domain/statement-delivery'
 import type { Command } from '@/domain/commands'
 import { executeCommand } from '@/domain/commands'
-import { derivePassword } from '@/domain/auth'
+import { approveRecycle,derivePassword,needsRecycleApproval,readRecycleApproval } from '@/domain/auth'
+import type { RecycleApproval } from '@/domain/auth'
 import { initialState } from '@/domain/seed'
 import { uid } from '@/domain/constants'
 import { validateState } from '@/domain/validation'
@@ -31,9 +33,10 @@ function clearRemoteToken(company:string){if(!remoteBase)return;try{sessionStora
 function saveRemoteToken(company:string,token:string,remember:boolean){clearRemoteToken(company);(remember?localStorage:sessionStorage).setItem(tokenKey(company),token)}
 function savedCompany(){try{return sessionStorage.getItem(COMPANY)||''}catch{return ''}}
 const mode=import.meta.env.VITE_SICA_MODE==='local'?'local':'server'
-interface Snapshot {company:CompanyChoice;state:State;revision:number;session:Session;csrf:string;signedOut?:boolean;documentId?:string}
+interface Snapshot {company:CompanyChoice;state:State;revision:number;session:Session;csrf:string;signedOut?:boolean;documentId?:string;delivery?:StatementDeliveryResult[];localInvoiceDownloads?:boolean}
 class NetworkError extends Error {status:number;constructor(status:number,message:string){super(message);this.status=status}}
 export function StoreProvider({children}:{children:ReactNode}) {
+ const [localInvoiceDownloads,setLocalInvoiceDownloads]=useState(false)
  const [companyId,setCompany]=useState(mode==='local'?savedLocalCompany:savedCompany)
  const [registrationEnabled,setRegistrationEnabled]=useState(mode==='local')
  const [companies,setCompanies]=useState<CompanyChoice[]>(()=>mode==='local'?listLocalCompanies():[])
@@ -48,12 +51,12 @@ export function StoreProvider({children}:{children:ReactNode}) {
  const notice=notification.message
  const notify=useCallback((message:string,duration=6000)=>setNotification({message,duration}),[])
  const onboardingPending=Boolean(companyId&&data.settings.localRegistration&&!data.settings.onboarding)
- function accept(snapshot:Snapshot) {if(snapshot.company.id!==companyRef.current)throw new NetworkError(409,'La respuesta pertenece a otra empresa. Volvé a ingresar.');if(snapshot.revision<revisionRef.current)return;dataRef.current=snapshot.state;revisionRef.current=snapshot.revision;setData(snapshot.state);setRevision(snapshot.revision);csrfRef.current=snapshot.csrf;remoteRef.current=snapshot.signedOut?null:snapshot.session;setRemote(remoteRef.current);setError('')}
+ function accept(snapshot:Snapshot) {if(snapshot.company.id!==companyRef.current)throw new NetworkError(409,'La respuesta pertenece a otra empresa. Volvé a ingresar.');if(snapshot.revision<revisionRef.current)return;dataRef.current=snapshot.state;revisionRef.current=snapshot.revision;setData(snapshot.state);setRevision(snapshot.revision);setLocalInvoiceDownloads(snapshot.localInvoiceDownloads===true);csrfRef.current=snapshot.csrf;remoteRef.current=snapshot.signedOut?null:snapshot.session;setRemote(remoteRef.current);setError('')}
  async function api<T>(path:string,input?:unknown,retry=false,companyOverride?:string):Promise<T> {
   const serialized=input===undefined?undefined:JSON.stringify(input),target=companyOverride??companyRef.current,base=target?`/api/company/${encodeURIComponent(target)}`:'/api'
   const csrf=target?csrfRef.current:'',token=target?remoteToken(target):''
   for(let attempt=0;attempt<(retry?2:1);attempt++) {
-   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),path==='register'?60000:20000)
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),path==='register'?60000:path==='commands'?45000:20000)
    try{const response=await fetch(`${remoteBase}${base}/${path}${remoteBase&&edgeRegion?'?forceFunctionRegion='+encodeURIComponent(edgeRegion):''}`,{method:input===undefined?'GET':'POST',credentials:remoteBase?'omit':'same-origin',cache:'no-store',signal:controller.signal,headers:{'Content-Type':'application/json','X-SICA-Client':'web',...(csrf?{'X-SICA-CSRF':csrf}:{}),...(token?{Authorization:`Bearer ${token}`}:{})},body:serialized});const value=await response.json();if(!response.ok){if(response.status===401&&target)clearRemoteToken(target);throw new NetworkError(response.status,String(value.error||'No se pudo completar la operación.'))}if(remoteBase&&path==='login'&&typeof value.token==='string'){saveRemoteToken(target,value.token,Boolean((input as {remember?:boolean})?.remember));delete value.token}if(path==='logout'||value.signedOut)clearRemoteToken(target);return value as T}
    catch(e){if(e instanceof NetworkError||attempt===(retry?1:0))throw e}
    finally{clearTimeout(timer)}
@@ -163,12 +166,15 @@ export function StoreProvider({children}:{children:ReactNode}) {
    setBusy(false)
   }
  }
- async function transact(_path:string,_action:string,_detail:string,command:Command,onDocumentSaved?:(id:string)=>void) {
+ async function transact(_path:string,_action:string,_detail:string,command:Command,onDocumentSaved?:(id:string,delivery?:StatementDeliveryResult[])=>void,recycleApproval?:RecycleApproval) {
   if(pending.current){notify('Hay una operación en curso. Esperá a que termine.');return false}
   pending.current=true;setBusy(true)
   try{
    if(!ready||!session)throw new Error('Iniciá sesión para registrar operaciones.')
-   if(mode==='server'){const snapshot=await api<Snapshot>('commands',{revision:revisionRef.current,requestId:uid(),command},true);accept(snapshot);if(snapshot.documentId)onDocumentSaved?.(snapshot.documentId);if(command.type==='document.create')notify('Operación generada con éxito',2000);else notify('Operación guardada en el servidor.');return true}
+   const requiresApproval=needsRecycleApproval(command.type)
+   const credentials=requiresApproval?readRecycleApproval(recycleApproval):null
+   if(requiresApproval&&!credentials)throw new Error('Ingresá el usuario y la contraseña de un Administrador General activo.')
+   if(mode==='server'){const snapshot=await api<Snapshot>('commands',{revision:revisionRef.current,requestId:uid(),command,...(credentials?{recycleApproval:credentials}:{})},true);accept(snapshot);if(snapshot.documentId)onDocumentSaved?.(snapshot.documentId,snapshot.delivery);if(command.type==='document.create')notify('Operación generada con éxito',2000);else notify('Operación guardada en el servidor.');return true}
    if(error)throw new Error(error)
    const key=localDataKey(companyRef.current),original=localStorage.getItem(key)
    const latest=readLocalState(companyRef.current)
@@ -180,10 +186,12 @@ export function StoreProvider({children}:{children:ReactNode}) {
     throw new Error(concurrentChange)
    }
    const next=structuredClone(dataRef.current)
+   const approvedBy=credentials?await approveRecycle(next,credentials,!companyRef.current):null
+   if(requiresApproval&&!approvedBy)throw new Error('Usuario o contraseña de Administrador General incorrectos.')
    const meta=await executeCommand(next,session,command)
    if(localStorage.getItem(key)!==original){await reload();throw new Error(concurrentChange)}
    validateState(next)
-   next.audit.push({id:uid(),at:new Date().toISOString(),user:session.name,action:meta.action,detail:meta.detail})
+   next.audit.push({id:uid(),at:new Date().toISOString(),user:session.name,action:meta.action,detail:approvedBy?meta.detail+' · Autorizó: '+approvedBy:meta.detail})
    commit(next)
    if(meta.documentId)onDocumentSaved?.(meta.documentId)
    if(command.type==='document.create')notify('Operación generada con éxito',2000)
@@ -229,6 +237,9 @@ export function StoreProvider({children}:{children:ReactNode}) {
   pending.current=true;setBusy(true)
   try{accept(await api<Snapshot>('fiscal/operate',{documentId:id,revision:revisionRef.current,options,action,reviewRevision,environment},true));notify('Estado fiscal actualizado. Revisá el resultado del comprobante.');return true}catch(e){await reload();notify(`Error: ${e instanceof Error?e.message:'No se pudo consultar ARCA.'}`);return false}finally{pending.current=false;setBusy(false)}
  }
+ async function saveLocalInvoice(id:string,version:InvoiceDeliveryVersion) {
+  return api<{filename:string}>('local-invoice-download',{documentId:id,version})
+ }
  const statementDeliveryStatus=useCallback(async()=>mode==='server'?api<import('@/domain/statement-delivery').StatementDeliveryStatus>('statement-delivery'):{email:false,whatsapp:false},[])
  async function sendStatement(input:import('@/domain/statement-delivery').StatementDeliveryInput){
   if(mode!=='server')throw new Error('El envío automático requiere el servidor.')
@@ -251,5 +262,5 @@ export function StoreProvider({children}:{children:ReactNode}) {
  async function recoveries(){return api<{id:number;revision:number;created:string;name:string;documents:number}[]>('recovery')}
  async function recoveryCopy(id:number){return api<State>(`recovery/${id}`)}
  function localCopy(){const raw=localStorage.getItem(localDataKey(mode==='local'?companyRef.current:''));if(!raw)throw new Error('No hay una base local para migrar.');const value=JSON.parse(raw);validateState(value);return value}
- return <Context.Provider value={{registerCompany,registrationEnabled,onboardingPending,companies,companyId,selectCompany,data,currentData:()=>dataRef.current,session,branch,setBranch,error,notice,notify,transact,login,activeSessions,logout,restore,mode,ready,busy,revision,reload,exportBackup,cloudBackup:mode==='server'&&remoteBase?cloudBackup:null,localCopy,recoveries,recoveryCopy,previewTaxCertificate,previewVatSales,previewFiscal,operateFiscal,fiscalConnection,statementDeliveryStatus,sendStatement,marketplaceStatus,syncMarketplaces,readRecycleEntry}}>{children}</Context.Provider>
+ return <Context.Provider value={{registerCompany,registrationEnabled,onboardingPending,companies,companyId,selectCompany,data,currentData:()=>dataRef.current,session,branch,setBranch,error,notice,notify,transact,login,activeSessions,logout,restore,mode,ready,busy,revision,reload,exportBackup,cloudBackup:mode==='server'&&remoteBase?cloudBackup:null,localCopy,recoveries,recoveryCopy,previewTaxCertificate,previewVatSales,previewFiscal,operateFiscal,fiscalConnection,statementDeliveryStatus,sendStatement,saveLocalInvoice:mode==='server'&&localInvoiceDownloads?saveLocalInvoice:null,marketplaceStatus,syncMarketplaces,readRecycleEntry}}>{children}</Context.Provider>
 }

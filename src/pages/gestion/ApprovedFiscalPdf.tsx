@@ -21,7 +21,7 @@ export default function ApprovedFiscalPdf({documentId,record,invoice}:{documentI
  return <>
   <PdfPreview file={file} error={result?.error} label="Comprobante con CAE"/>
   <div className="form-footer pdf-preview-actions">
-   <PdfDownload file={file} secondary/>
+   <PdfDownload file={file} secondary localInvoice={invoice&&record.environment==='produccion'&&!record.simulated?{id:documentId,version:'fiscal'}:undefined}/>
    {invoice&&record.environment==='produccion'&&!record.simulated&&<InvoiceSendActions document={invoice} version="fiscal" file={file} reference={`${String(record.point).padStart(5,'0')}-${String(record.number).padStart(8,'0')}`}/>}
   </div>
  </>

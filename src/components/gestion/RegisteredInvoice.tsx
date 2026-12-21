@@ -5,9 +5,10 @@ import { usePdfFile } from '@/components/gestion/usePdfFile'
 import { Panel } from '@/components/gestion/UI'
 import { downloadBlob } from '@/domain/files'
 import { customerDocumentTitles } from '@/domain/statement-delivery'
+import type { StatementDeliveryResult } from '@/domain/statement-delivery'
 import type { Document, State } from '@/domain/types'
 
-export default function RegisteredInvoice({document,state,pdfTab}:{document:Document;state:State;pdfTab?:Window|null}) {
+export default function RegisteredInvoice({document,state,pdfTab,delivery}:{document:Document;state:State;pdfTab?:Window|null;delivery?:StatementDeliveryResult[]}) {
  const [source]=useState(()=>({document,state}))
  const delivered=useRef(false)
  const [openFailed,setOpenFailed]=useState(false)
@@ -48,8 +49,8 @@ export default function RegisteredInvoice({document,state,pdfTab}:{document:Docu
   {result?.error?<p role="alert">No se pudo generar el PDF. {result.error}</p>:!file&&<p role="status">Preparando PDF…</p>}
   {openFailed&&<p role="status">No se abrió la pestaña. Usá Descargar PDF para guardar la factura.</p>}
   <div className="actions">
-   <PdfDownload file={file}/>
-   <InvoiceSendActions document={document} version="internal" file={file}/>
+   <PdfDownload file={file} localInvoice={document.kind==='factura'?{id:document.id,version:'internal'}:undefined}/>
+   <InvoiceSendActions document={document} version="internal" file={file} automaticResults={delivery}/>
   </div>
  </Panel>
 }

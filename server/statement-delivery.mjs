@@ -110,5 +110,21 @@ export function statementDelivery(repository,config={},request=fetch) {
   await records.set(key,result,expires)
   return result
  }
- return {status,send,getFile,prune:records.prune}
+ async function afterDocumentSaved(actor,document,documentId,requestId) {
+  if(config.autoSendInvoices!==true||!documentId||!customerDocumentPath(document))return undefined
+  const channels=['email','whatsapp'].filter(channel=>status[channel])
+  if(!channels.length)return undefined
+  // The commit already succeeded. Delivery failures must never be reported as a failed sale.
+  return Promise.all(channels.map(async channel=>{
+   try {
+    return await send(actor,{requestId,partyId:document.partyId,branch:document.branchId,channel,
+     source:{invoiceId:documentId,version:'internal'}})
+   } catch {
+    return {channel,status:'failed',message:'No se pudo preparar el envío automático del PDF.'}
+   }
+  }))
+ }
+ const autoSendInvoices=config.autoSendInvoices===true&&(status.email||status.whatsapp)
+ return {status:{...status,...(autoSendInvoices?{autoSendInvoices}:{})},
+  send,afterDocumentSaved,getFile,prune:records.prune}
 }

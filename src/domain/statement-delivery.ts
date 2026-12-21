@@ -3,7 +3,7 @@ import type {Document,State} from './types'
 
 export const bulkAccountsPath='/reportes/cuentas-corrientes-masivas'
 export type StatementChannel='email'|'whatsapp'
-export type StatementDeliveryStatus=Record<StatementChannel,boolean>
+export type StatementDeliveryStatus=Record<StatementChannel,boolean>&{autoSendInvoices?:boolean}
 export type StatementDeliveryResult={channel:StatementChannel;status:'accepted'|'failed'|'unavailable'|'uncertain';message?:string}
 export type InvoiceDeliveryVersion='internal'|'fiscal'
 export type StatementDeliveryInput={requestId:string;partyId:string;branch:string;channel:StatementChannel;source:{sellerId:string}|{documentId:string}|{invoiceId:string;version:InvoiceDeliveryVersion}}

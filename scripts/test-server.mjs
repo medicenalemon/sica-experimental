@@ -1617,7 +1617,7 @@ test('operational recycle HTTP scopes snapshots, preserves fiscal requests, and 
   assert.equal(r.status,200)
   return {cookie:r.cookie.split(';')[0],csrf:r.json.csrf}
  }
- const invoke=(auth,command,revision=repository.read().revision,requestId=crypto.randomUUID())=>call('commands',auth,{revision,requestId,command})
+ const invoke=(auth,command,revision=repository.read().revision,requestId=crypto.randomUUID())=>call('commands',auth,{revision,requestId,command,...(['recycle.document','recycle.transfer'].includes(command.type)?{recycleApproval:{username:'admin',password}}:{})})
  try {
   const admin=await signIn('admin')
   assert.equal((await call('restore',admin,{revision:0,requestId:crypto.randomUUID(),command:{state}})).status,200)
@@ -1639,8 +1639,15 @@ test('operational recycle HTTP scopes snapshots, preserves fiscal requests, and 
 
   const removal={type:'recycle.document',id:local.id}
   const before=repository.read(),key=crypto.randomUUID()
+  const unauthorized={revision:before.revision,requestId:key,command:removal}
+  assert.equal((await call('commands',operator,unauthorized)).status,403)
+  assert.equal((await call('commands',operator,{...unauthorized,recycleApproval:{username:'admin',password:'Incorrecta-123'}})).status,403)
+  assert.equal((await call('commands',operator,{...unauthorized,recycleApproval:{username:user.username,password}})).status,403)
+  assert.equal(repository.read().revision,before.revision)
   const sent=await invoke(operator,removal,before.revision,key)
   assert.equal(sent.status,200,sent.json.error)
+  assert.ok((await call('state',admin)).json.state.audit.some(item=>item.detail.includes('Autorizó: admin')))
+  assert.ok(!JSON.stringify(sent.json).includes(password))
   const [item]=sent.json.state.recycleBin
   assert.equal(item.label,local.number)
   assert.equal(item.operation,undefined)

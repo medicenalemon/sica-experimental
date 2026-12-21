@@ -50,7 +50,7 @@ function InternalPdf({document,state,receipt,recycled,canSend}:{document:Documen
  return <>
   <PdfPreview file={file} error={result?.error} label={receipt?'Constancia interna':'Comprobante interno'}/>
   <div className="form-footer pdf-preview-actions">
-   <PdfDownload file={file}/>
+   <PdfDownload file={file} localInvoice={!recycled&&document.side==='cliente'&&document.kind==='factura'?{id:document.id,version:'internal'}:undefined}/>
    {canSend&&<InvoiceSendActions document={document} version="internal" file={file}/>}
   </div>
  </>

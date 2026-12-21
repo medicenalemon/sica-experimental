@@ -15,6 +15,9 @@ import {statementDelivery} from './statement-delivery.mjs'
 import {accountStatementMime} from '../.server/domain/account-statements.js'
 import {marketplaceSync} from './marketplace-sync.mjs'
 import {recycleEntryDetails} from '../.server/domain/recycle-bin.js'
+import {customerDocumentPath} from '../.server/domain/statement-delivery.js'
+import {invoiceAttachment} from './invoice-delivery.mjs'
+import {isLocalBrowserRequest,saveLocalInvoice} from './local-invoice-download.mjs'
 
 const repositoryError=error=>typeof error?.code==='string'&&(/^[0-9A-Z]{5}$/.test(error.code)||['ECONNREFUSED','ECONNRESET','ETIMEDOUT'].includes(error.code))
 
@@ -59,7 +62,8 @@ export async function createApplication(options={}) {
  const token=(req,id)=>{if(options.bearerSessions)return /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'')?.[1]||'';const match=(req.headers.cookie||'').match(new RegExp(`(?:^|;\\s*)${cookieName(id)}=([a-f0-9]{64})(?:;|$)`));return match?.[1]||''}
  const cookie=(id,value,maxAge)=>`${cookieName(id)}=${value}; HttpOnly; SameSite=Strict; Path=${id===defaultId?'/api':`/api/company/${id}`}${secureCookie?'; Secure':''}${maxAge!==undefined?`; Max-Age=${maxAge}`:''}`
  const identity=id=>({id,label:contexts.get(id).label})
- const snapshot=(repository,value)=>({...value,company:identity(repository.companyId)})
+ const localPdfDirectory=options.fetchOnly?undefined:options.localPdfDirectory
+ const snapshot=(repository,value)=>({...value,company:identity(repository.companyId),...(localPdfDirectory?{localInvoiceDownloads:true}:{})})
  function scheduleMarkets(force=false){
   const runs=[...contexts.values()].map(context=>context.marketplace.queue(force)).filter(Boolean)
   return Promise.allSettled(runs)
@@ -126,10 +130,29 @@ export async function createApplication(options={}) {
      return json(res,200,details)
     }
     if(req.method==='POST'&&path==='/api/logout'){await repository.logout(token(req,companyId));if(!options.bearerSessions)res.setHeader('Set-Cookie',cookie(companyId,'',0));return json(res,200,{ok:true})}
-    if(req.method==='POST'&&['/api/commands','/api/restore'].includes(path)){const payload=await body(req),result=await repository.mutate(token(req,companyId),payload,path==='/api/restore');if(options.dailyCloudBackup)Promise.resolve().then(()=>options.dailyCloudBackup(repository)).catch(()=>console.error('SICA: falló el respaldo diario privado; se reintentará en la próxima escritura.'));return json(res,200,snapshot(repository,{...result,csrf:auth.csrf}))}
+    if(req.method==='POST'&&['/api/commands','/api/restore'].includes(path)){
+     const payload=await body(req)
+     const result=await repository.mutate(token(req,companyId),payload,path==='/api/restore',req.socket.remoteAddress||'')
+     if(options.dailyCloudBackup)Promise.resolve().then(()=>options.dailyCloudBackup(repository)).catch(()=>console.error('SICA: falló el respaldo diario privado; se reintentará en la próxima escritura.'))
+     const delivery=path==='/api/commands'&&!result.duplicate&&payload.command?.type==='document.create'
+      ?await statements.afterDocumentSaved(auth.actor,payload.command.document,result.documentId,payload.requestId)
+      :undefined
+     return json(res,200,snapshot(repository,{...result,csrf:auth.csrf,...(delivery?{delivery}:{})}))
+    }
     if(req.method==='GET'&&path==='/api/fiscal/status')return json(res,200,fiscal.client.status())
     if(req.method==='GET'&&path==='/api/statement-delivery')return json(res,200,statements.status)
     if(req.method==='POST'&&path==='/api/statement-delivery')return json(res,200,await statements.send(auth.actor,await body(req)))
+    if(req.method==='POST'&&path==='/api/local-invoice-download'){
+     if(!localPdfDirectory||!isLocalBrowserRequest(req))throw new ApiError(404,'El guardado local no está disponible.')
+     const {documentId,version}=await body(req,16384)
+     if(typeof documentId!=='string'||!['internal','fiscal'].includes(version))throw new ApiError(400,'Comprobante inválido.')
+     const {state}=await repository.read()
+     const invoice=state.documents.find(item=>item.id===documentId)
+     const documentPath=invoice&&customerDocumentPath(invoice)
+     if(!documentPath||!canAccess(auth.actor,documentPath))throw new ApiError(404,'Comprobante no disponible.')
+     const attachment=await invoiceAttachment(repository,state,invoice,version)
+     return json(res,200,await saveLocalInvoice(localPdfDirectory,attachment))
+    }
     if(path==='/api/marketplace'&&req.method==='GET'){
      if(!canAccess(auth.actor,'/integraciones'))throw new ApiError(403,'Tu perfil no permite consultar las tiendas.')
      return json(res,200,await marketplace.status())

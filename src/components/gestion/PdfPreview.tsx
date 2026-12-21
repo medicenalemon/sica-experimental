@@ -3,6 +3,9 @@ import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
 import type { PDFDocumentProxy, PDFWorker, RenderTask } from 'pdfjs-dist'
 
 import type { PdfFile } from './usePdfFile'
+import type { InvoiceDeliveryVersion } from '@/domain/statement-delivery'
+import { useStore } from '@/state/context'
+import { downloadBlob } from '@/domain/files'
 
 // Reuse an initialized worker across previews, even after the app loses connectivity.
 let viewer:Promise<{api:typeof import('pdfjs-dist');worker:PDFWorker}>|undefined
@@ -25,16 +28,41 @@ export function PdfPreview({file,error,label='Vista previa del PDF'}:{file?:PdfF
  return <PdfPages key={file.name} blob={file.blob} label={label}/>
 }
 
-export function PdfDownload({file,secondary=false}:{file?:PdfFile;secondary?:boolean}) {
+export function PdfDownload({file,secondary=false,localInvoice,small=false}:{
+ file?:PdfFile;secondary?:boolean;localInvoice?:{id:string;version:InvoiceDeliveryVersion};small?:boolean
+}) {
  const [download,setDownload]=useState<{file:PdfFile;url:string}>()
+ const {saveLocalInvoice,notify}=useStore()
+ const [saving,setSaving]=useState(false)
+ const [useBrowser,setUseBrowser]=useState(false)
  useEffect(()=>{
   if(!file)return
   const url=URL.createObjectURL(file.blob)
   setDownload({file,url})
   return ()=>URL.revokeObjectURL(url)
  },[file])
- const className=secondary?'button secondary':'button'
+ const className=(secondary?'button secondary':'button')+(small?' small':'')
  if(!file||download?.file!==file)return <button type="button" className={className} disabled><Download size={16}/>Descargar PDF</button>
+ if(localInvoice&&saveLocalInvoice&&!useBrowser&&navigator.onLine!==false){
+  const {id,version}=localInvoice
+  const save=async()=>{
+   if(navigator.onLine===false){
+    downloadBlob(file.name,file.blob)
+    return
+   }
+   setSaving(true)
+   try {
+    const {filename}=await saveLocalInvoice(id,version)
+    notify('PDF guardado en Descargas como '+filename+'.')
+   } catch {
+    setUseBrowser(true)
+    notify('El guardado local no pudo confirmarse. Usá Descargar PDF para guardar desde el navegador.')
+   } finally {setSaving(false)}
+  }
+  return <button type="button" className={className} disabled={saving} onClick={()=>void save()}>
+   <Download size={16}/>{saving?'Guardando…':'Descargar PDF'}
+  </button>
+ }
  return <a className={className} href={download.url} download={file.name}><Download size={16}/>Descargar PDF</a>
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createApplication} from '../server/http.mjs'
@@ -12,6 +12,7 @@ import {readXlsx} from '../.server/domain/files.js'
 import {today} from '../.server/domain/constants.js'
 import {integrationRecords} from '../server/integration-records.mjs'
 import {mercadoLibre} from '../server/marketplace-api.mjs'
+import {marketplaceSync} from '../server/marketplace-sync.mjs'
 
 test('Mercado Libre rotates credentials and updates only the configured stock location',async()=>{
  const storage=new Map(),records={get:async key=>storage.get(key),set:async(key,value)=>storage.set(key,value)}
@@ -182,11 +183,106 @@ test('commercial routes send PDFs and customer statements to stored contacts and
   assert.equal(after.length,2)
   assert.equal(after.find(doc=>doc.marketplaceOrder.id==='111').marketplaceOrder.cancelled,true)
   assert.deepEqual(remainingLines(updated,after.find(doc=>doc.marketplaceOrder.id==='111')),[])
+  const blockedMarket=marketplaceSync(app.repository,{mercadoLibre:{...shop,account:'103',accessToken:'ml-test',customerId:'cliente-de-otra-empresa'}},()=>{
+   assert.fail('Una tienda con referencias inválidas no debe contactar al proveedor.')
+  })
+  const configuration=(await blockedMarket.status())['Mercado Libre']
+  assert.match(configuration.configurationIssues[0],/cliente activo/)
+  await blockedMarket.queue(true)
+  assert.equal((await blockedMarket.status())['Mercado Libre'].last.imported,0)
   const records=integrationRecords(app.repository)
   await records.add('expired-test',{value:1},Date.now()-1)
   assert.equal(await records.get('expired-test'),null)
   await records.prune()
   assert.equal(app.repository.db.prepare("SELECT COUNT(*) AS count FROM integration_records WHERE key='expired-test'").get().count,0)
+ }finally{
+  await app.close()
+  await rm(dir,{recursive:true,force:true})
+ }
+})
+
+test('configured invoices send once on save and local downloads never replace the existing PDF',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'sica-pdf-save-'))
+ const origin='http://127.0.0.1:5257',password='Local-Automatic-QA-2026'
+ const calls=[]
+ const whatsappCalls=[]
+ let rejectEmail=false
+ const app=await createApplication({
+  filename:join(dir,'qa.sqlite'),adminPassword:password,origins:[origin],bearerSessions:true,localPdfDirectory:dir,
+  integrations:{sica:{statements:{autoSendInvoices:true,email:{token:'test',from:'SICA <cuentas@example.test>'},
+   whatsapp:{token:'test',phoneNumberId:'1234',apiVersion:'v24.0',invoiceTemplate:'comprobante_qa',language:'es_AR'}}}},
+  integrationFetch:async(url,options)=>{
+   if(url==='https://graph.facebook.com/v24.0/1234/media'){
+    const file=options.body.get('file')
+    assert.equal(Buffer.from(await file.arrayBuffer()).subarray(0,5).toString(),'%PDF-')
+    return Response.json({id:'test-media'})
+   }
+   if(url==='https://graph.facebook.com/v24.0/1234/messages'){
+    const message=JSON.parse(options.body)
+    assert.equal(message.to,'5493811234567')
+    assert.equal(message.template.components[0].parameters[0].document.id,'test-media')
+    whatsappCalls.push(message)
+    return Response.json({messages:[{id:'test-whatsapp'}]})
+   }
+   assert.equal(url,'https://api.resend.com/emails')
+   const input=JSON.parse(options.body)
+   assert.deepEqual(input.to,['prueba@example.test'])
+   assert.equal(Buffer.from(input.attachments[0].content,'base64').subarray(0,5).toString(),'%PDF-')
+   calls.push(input)
+   return rejectEmail?Response.json({error:'simulated'},{status:422}):Response.json({id:'test-email'})
+  },
+ })
+ let auth={}
+ const call=(path,input,remoteAddress='127.0.0.1')=>handleFetch(app,new Request(origin+'/api/'+path,{
+  method:input?'POST':'GET',headers:{...auth,Origin:origin,'Content-Type':'application/json','X-SICA-Client':'web'},
+  body:input?JSON.stringify(input):undefined,
+ }),{prefix:'',remoteAddress})
+ try {
+  const login=await (await call('login',{username:'admin',password})).json()
+  assert.equal(login.localInvoiceDownloads,true)
+  auth={Authorization:'Bearer '+login.token,'X-SICA-CSRF':login.csrf}
+  const state=initialState()
+  loadTextileDemo(state)
+  const customer=state.parties.find(item=>item.side==='cliente')
+  customer.email='prueba@example.test'
+  customer.phone='+5493811234567'
+  const restore=await call('restore',{revision:login.revision,requestId:crypto.randomUUID(),command:{state}})
+  assert.equal(restore.status,200,await restore.clone().text())
+  const product=state.products[0]
+  const date=today()
+  const write={revision:(await restore.json()).revision,requestId:crypto.randomUUID(),command:{type:'document.create',document:{
+   kind:'factura',side:'cliente',letter:'X',date,due:date,partyId:customer.id,branchId:'central',sourceId:'',
+   lines:[{productId:product.id,description:product.name,unit:product.unit,tax:'Exento',quantity:1,price:1000,discount:0}],
+   perceptions:0,payments:[],allocations:[],observations:'PDF de prueba',responsible:'QA',costCenter:'',depositId:'',official:false,valued:true,
+  }}}
+  const response=await call('commands',write)
+  assert.equal(response.status,200,await response.clone().text())
+  const saved=await response.json()
+  assert.deepEqual(saved.delivery,[{channel:'email',status:'accepted'},{channel:'whatsapp',status:'accepted'}])
+  assert.equal((await (await call('commands',write)).json()).duplicate,true)
+  assert.equal(calls.length,1)
+  assert.equal(whatsappCalls.length,1)
+
+  const download={documentId:saved.documentId,version:'internal'}
+  assert.equal((await call('local-invoice-download',download,'192.0.2.5')).status,404)
+  assert.equal((await call('local-invoice-download',{...download,version:'fiscal'})).status,409)
+  const first=await (await call('local-invoice-download',download)).json()
+  const second=await (await call('local-invoice-download',download)).json()
+  assert.match(second.filename,/ \(1\)\.pdf$/)
+  const firstPdf=await readFile(join(dir,first.filename))
+  assert.equal(firstPdf.subarray(0,5).toString(),'%PDF-')
+  assert.equal(first.filename,calls[0].attachments[0].filename)
+  assert.ok((await readFile(join(dir,second.filename))).length>0)
+
+  rejectEmail=true
+  const note={revision:saved.revision,requestId:crypto.randomUUID(),command:{type:'document.create',
+   document:{...write.command.document,kind:'credito',sourceId:saved.documentId}}}
+  const failure=await call('commands',note)
+  assert.equal(failure.status,200,await failure.clone().text())
+  const stored=await failure.json()
+  assert.equal(stored.delivery[0].status,'failed')
+  assert.equal(stored.delivery[1].status,'accepted')
+  assert.ok(stored.state.documents.some(doc=>doc.id===stored.documentId&&doc.kind==='credito'))
  }finally{
   await app.close()
   await rm(dir,{recursive:true,force:true})

@@ -1,3 +1,7 @@
+import type {StatementDeliveryResult} from '@/domain/statement-delivery'
+import {customerDocumentPath} from '@/domain/statement-delivery'
+import {contactDestinations} from '@/domain/contact-drafts'
+import {useStatementDelivery} from '@/hooks/useStatementDelivery'
 import {DeliveryDialog,ProductLookup,VariantDialog} from '@/components/gestion/SalesPicking'
 import {SalesDeliveryDetail} from '@/components/gestion/SalesDeliveryDetail'
 import {SaleInvoiceDownload} from '@/components/gestion/SaleInvoiceDownload'
@@ -34,7 +38,7 @@ import { agendaPointsFor, participatesInRewards } from '@/domain/agenda'
 import OperationCelebration from '@/components/gestion/OperationCelebration'
 import RegisteredInvoice from '@/components/gestion/RegisteredInvoice'
 
-type SavedOperation={kind:'note';documentId:string}|{kind:'invoice';documentId:string;earned?:number}|{kind:'collection';amount:number;points?:number;earned?:number}
+type SavedOperation={kind:'note';documentId:string;delivery?:StatementDeliveryResult[]}|{kind:'invoice';documentId:string;earned?:number;delivery?:StatementDeliveryResult[]}|{kind:'collection';amount:number;points?:number;earned?:number}
 type SalePdfTab = { documentId: string; tab: Window | null }
 
 export function SalesInvoiceOutlet() {
@@ -89,6 +93,7 @@ export default function DocumentsPage({side,kind,form=false,notes=false}:{side:S
  return <Page title={notes?'Notas de crédito y débito':({factura:side==='cliente'?'Facturas de venta':'Facturas de compra',credito:'Notas de crédito',debito:'Notas de débito',cobro:'Recibos de cobro',pago:'Órdenes de pago',pedido:'Notas de pedido',remito:side==='cliente'?'Remitos de venta':'Remitos de compra','orden-compra':'Órdenes de compra',saldo:'Saldos iniciales'} as Record<Kind,string>)[kind]} subtitle="Operaciones de gestión interna vinculadas a cuentas corrientes, tesorería y contabilidad." actions={notes?<><Link className="button" to={`${listPath}/credito`}><Plus size={16}/>Nota de crédito</Link><Link className="button secondary" to={`${listPath}/debito`}>Nota de débito</Link></>:<Link className="button" to={formPath}><Plus size={16}/>{labels[kind]}</Link>}>
   {saved&&savedOperation&&savedOperation.kind!=='note'&&<OperationCelebration key={saved.key} celebration={savedOperation}/>}
   {registeredInvoice&&side==='cliente'&&(kind==='factura'||notes)&&<RegisteredInvoice key={registeredInvoice.id} document={registeredInvoice} state={data}
+   delivery={savedOperation?.kind==='invoice'||savedOperation?.kind==='note'?savedOperation.delivery:undefined}
    pdfTab={kind==='factura'?(preview?.current?.documentId===registeredInvoice.id?preview.current.tab:null):undefined}/>}
   {kind==='factura'&&side==='cliente'&&<Hint>Los comprobantes nuevos se registran con una referencia interna. Revisá su autorización y ambiente desde ARCA; los resultados de prueba no tienen validez fiscal.</Hint>}
   {side==='proveedor'&&['factura','credito','debito'].includes(kind)&&<Hint>Registrá el original del proveedor desde «Identificar original». SICA conserva su referencia interna; no emite ni autoriza ese documento por el proveedor.</Hint>}
@@ -174,6 +179,12 @@ function DocumentForm({side,kind,listPath}:{side:Side;kind:Kind;listPath:string}
  const [comboId,setComboId]=useState(''),[comboCount,setComboCount]=useState(1),[detailError,setDetailError]=useState('')
  const receipt=['cobro','pago'].includes(kind),invoice=['factura','credito','debito'].includes(kind)
  const party=data.parties.find(p=>p.id===partyId)
+ const deliverySettings=useStatementDelivery(Boolean(party&&customerDocumentPath({side,kind})))
+ const destinations=contactDestinations(party??{})
+ const automaticChannels=deliverySettings?.autoSendInvoices?[
+  ...(deliverySettings.email&&destinations.email?['Email']:[]),
+  ...(deliverySettings.whatsapp&&destinations.whatsapp?['WhatsApp']:[]),
+ ]:[]
  const issuer=side==='cliente'?data.settings.iva:party?.iva||'Responsable Inscripto'
  const receptor=side==='cliente'?party?.iva||'Responsable Inscripto':data.settings.iva
  const actualLetter=invoice||receipt?letter:'X'
@@ -266,7 +277,8 @@ function DocumentForm({side,kind,listPath}:{side:Side;kind:Kind;listPath:string}
   const freeNumber=purchaseInvoice&&actualLetter==='X'?supplierReference.trim():''
   const pdfTab=saleInvoice ? reserveInvoicePdfTab() : null
   let documentId:string|undefined
-  const ok=await transact(listPath,`Registrar ${labels[kind].toLowerCase()}`,party?.name||'',{type:'document.create',document:{kind,side,letter:actualLetter,date,due:unvalued?date:due,branchId,partyId,lines:linkedOrder?lines.filter(line=>line.quantity!==0):lines,payments,...(freeNumber?{supplierReference:freeNumber}:{}),perceptions:invoice?cents(perceptions):0,sourceId,allocations:Object.entries(allocations).filter(([,a])=>a>0).map(([documentId,amount])=>({documentId,amount})),observations:invoice&&cents(perceptions)>0?`${observations}\nPercepción IIBB ${jurisdiction} · ${certificate}`:observations,responsible:session!.name,costCenter,depositId,official,valued:unvalued?false:valued,...(saleInvoice&&deductStock&&!sourceId?{deductStock:true}:{}),seller:party?.seller||(order?seller:''),priceList},perceptionReference:certificate,perceptionJurisdiction:jurisdiction,...(originalNumber?{supplierOriginal:{date,issuerCuit:party?.cuit||'',receiverCuit:data.settings.cuit,...originalNumber,authorization:receivedAuthorization,code:receivedCode,expires:receivedExpires,reference:'Alta conjunta del original',reason:'Identificación declarada al registrar el comprobante recibido.'}}:{})},id=>{documentId=id})
+  let deliveryResults:StatementDeliveryResult[]|undefined
+  const ok=await transact(listPath,`Registrar ${labels[kind].toLowerCase()}`,party?.name||'',{type:'document.create',document:{kind,side,letter:actualLetter,date,due:unvalued?date:due,branchId,partyId,lines:linkedOrder?lines.filter(line=>line.quantity!==0):lines,payments,...(freeNumber?{supplierReference:freeNumber}:{}),perceptions:invoice?cents(perceptions):0,sourceId,allocations:Object.entries(allocations).filter(([,a])=>a>0).map(([documentId,amount])=>({documentId,amount})),observations:invoice&&cents(perceptions)>0?`${observations}\nPercepción IIBB ${jurisdiction} · ${certificate}`:observations,responsible:session!.name,costCenter,depositId,official,valued:unvalued?false:valued,...(saleInvoice&&deductStock&&!sourceId?{deductStock:true}:{}),seller:party?.seller||(order?seller:''),priceList},perceptionReference:certificate,perceptionJurisdiction:jurisdiction,...(originalNumber?{supplierOriginal:{date,issuerCuit:party?.cuit||'',receiverCuit:data.settings.cuit,...originalNumber,authorization:receivedAuthorization,code:receivedCode,expires:receivedExpires,reference:'Alta conjunta del original',reason:'Identificación declarada al registrar el comprobante recibido.'}}:{})},(id,results)=>{documentId=id;deliveryResults=results})
   if(!ok){pdfTab?.close();return}
   let savedOperation:SavedOperation|undefined
   if(side==='cliente'&&(kind==='factura'||kind==='cobro')){
@@ -276,7 +288,7 @@ function DocumentForm({side,kind,listPath}:{side:Side;kind:Kind;listPath:string}
     const user=snapshot.masters.users.find(item=>item.id===session!.userId)
     const earned=snapshot.operationRewards?.find(entry=>entry.documentId===registered.id&&!entry.voided)?.points
     const points=user&&participatesInRewards(user)?agendaPointsFor(snapshot,user.id):undefined
-    savedOperation=kind==='factura'?{kind:'invoice',documentId:registered.id,earned}:{kind:'collection',amount:registered.total,points,earned}
+    savedOperation=kind==='factura'?{kind:'invoice',documentId:registered.id,earned,delivery:deliveryResults}:{kind:'collection',amount:registered.total,points,earned}
     if(saleInvoice&&preview)preview.current={documentId:registered.id,tab:pdfTab}
    }else{
     pdfTab?.close()
@@ -287,13 +299,14 @@ function DocumentForm({side,kind,listPath}:{side:Side;kind:Kind;listPath:string}
     if(statementParty)void downloadAccountStatement(snapshot,statementParty).catch(()=>notify('Error: la operación se guardó, pero el estado de cuenta no se pudo descargar.'))
    }
   }
-  if(side==='cliente'&&(kind==='credito'||kind==='debito')&&documentId)savedOperation={kind:'note',documentId}
+  if(side==='cliente'&&(kind==='credito'||kind==='debito')&&documentId)savedOperation={kind:'note',documentId,delivery:deliveryResults}
   navigate(listPath,{state:{savedOperation}})
  }
  function addPayment() {setPayments(p=>[...p,{method:'Efectivo',amount:0,treasuryId:data.masters.treasury.find(t=>t.branchId===branchId)?.id||'',reference:''}])}
  function changePayment(i:number,field:string,value:string|number) {setPayments(ps=>ps.map((p,n)=>n===i?field==='method'?{method:String(value),amount:p.amount,treasuryId:data.masters.treasury.find(t=>t.branchId===branchId)?.id||'',reference:''}:{...p,[field]:value}:p))}
  return <Page title={`${labels[kind]} ${side==='cliente'?'de cliente':'de proveedor'}`} subtitle="Al guardar, SICA registra todos los movimientos relacionados en una sola operación." actions={<Back to={listPath}/>}>
   {newCustomer&&<OperationCelebration key={newCustomer} celebration={{kind:'customer'}}/>}
+  {automaticChannels.length>0&&<Hint>Al guardar se enviará al contacto del cliente una copia interna del comprobante por {automaticChannels.join(' y ')}.</Hint>}
   {invoice&&<Hint>{side==='proveedor'?'Cargá los importes y fecha del comprobante recibido. Podés identificar el original junto con la compra.':'Registro interno de prueba. La autorización y numeración fiscal de ARCA están pendientes.'} {letter==='B'&&'El precio unitario es bruto e incluye el IVA de cada línea.'}{letter==='C'&&'La clase C no discrimina IVA.'}{letter==='X'&&'Clase X: documento exclusivamente interno.'}</Hint>}
   <form onSubmit={submit}><Panel title="Datos generales" className={kind==='factura'?'invoice-general-panel':undefined}><div className="form-grid three"><Field label="Fecha *"><DateInput required value={date} onChange={e=>setDate(e.target.value)}/></Field><Field label="Sucursal *"><select required value={branchId} onChange={e=>changeBranch(e.target.value)}>{data.masters.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></Field><Field label={`${partyLabel} *`}><span className="field-inline-action">{kind==='factura'
    ?<InvoicePartySelect label={partyLabel} parties={availableParties} value={partyId} onChange={changeParty}/>

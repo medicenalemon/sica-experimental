@@ -11,6 +11,18 @@ const time=value=>new Date(value).toISOString()
 const orderConflict='El stock queda pendiente hasta que se completen los pedidos de las tiendas que comparten el depósito.'
 const safeError=error=>error?.name==='AbortError'||error?.name==='TimeoutError'?'La tienda tardó en responder. Se reintentará en la próxima sincronización.':String(error?.message??'No se pudo sincronizar.').slice(0,220)
 
+function configurationIssues(state,shop) {
+ const issues=[]
+ if(!state.masters.branches.some(item=>item.id===shop.branchId&&item.active))issues.push('La sucursal configurada no está activa.')
+ if(!state.masters.deposits.some(item=>item.id===shop.depositId&&item.branchId===shop.branchId&&item.active!==false))
+  issues.push('El depósito configurado no está activo en esa sucursal.')
+ if(!state.parties.some(item=>item.id===shop.customerId&&item.side==='cliente'&&!item.archived))
+  issues.push('Configurá un cliente activo de esta empresa para recibir los pedidos.')
+ if(shop.priceList&&!state.masters.priceLists.some(item=>item.id===shop.priceList&&item.branchId===shop.branchId))
+  issues.push('La lista de precios configurada no pertenece a esa sucursal.')
+ return issues
+}
+
 export function marketplaceSync(repository,config={},request=fetch,onCommit) {
  const records=integrationRecords(repository),shops=new Map()
  const pollMinutes=Number(config.pollMinutes??5)
@@ -28,10 +40,12 @@ export function marketplaceSync(repository,config={},request=fetch,onCommit) {
 
  async function status() {
   const locked=shops.size?Boolean(running||await records.get(lockKey)):false
+  const state=shops.size?(await integrationSnapshot(repository)).state:undefined
   return Object.fromEntries(await Promise.all(ecommercePlatforms.map(async platform=>{
    const shop=shops.get(platform)
    const saved=shop?await records.get(keyFor(platform,shop.account)):null
-   return [platform,{configured:Boolean(shop),running:Boolean(shop&&locked),...(saved?.last?{last:saved.last}:{})}]
+   const issues=shop?configurationIssues(state,shop):[]
+   return [platform,{configured:Boolean(shop),running:Boolean(shop&&locked),configurationIssues:issues,...(saved?.last?{last:saved.last}:{})}]
   })))
  }
 
@@ -58,13 +72,9 @@ export function marketplaceSync(repository,config={},request=fetch,onCommit) {
     const from=Math.max(min,cursor-10*60000)
     const to=Math.min(cutoff,from+interval)
     const run={platform,shop,key,api,last,cursor,caughtUp:false,previous,ready:false}
-    const deposit=before.masters.deposits.find(item=>item.id===shop.depositId&&item.branchId===shop.branchId)
-    if(!deposit||!before.masters.branches.some(item=>item.id===shop.branchId&&item.active)){
-     last.issues.push('La sucursal activa o el depósito configurado no está disponible.')
-     return run
-    }
-    if(shop.priceList&&!before.masters.priceLists.some(item=>item.id===shop.priceList)){
-     last.issues.push('La lista de precios configurada no está disponible.')
+    const issues=configurationIssues(before,shop)
+    if(issues.length){
+     last.issues.push(...issues)
      return run
     }
     run.ready=true
@@ -96,7 +106,9 @@ export function marketplaceSync(repository,config={},request=fetch,onCommit) {
     const offsets=new Map(state.masters.prices.filter(price=>price.priceList===shop.priceList).map(price=>[price.productId,Number(price.price)]))
     const adjustment=Number(state.masters.priceLists.find(list=>list.id===shop.priceList)?.adjustment??0)
     let next=links.length?(previous.next??0)%links.length:0
-    if(run.ready){
+    const currentIssues=run.ready?configurationIssues(state,shop):[]
+    if(currentIssues.length)last.issues.push(...currentIssues)
+    if(run.ready&&!currentIssues.length){
      for(let index=0;index<Math.min(links.length,25)&&!signal.aborted;index++){
       const link=links[next]
       next=(next+1)%links.length

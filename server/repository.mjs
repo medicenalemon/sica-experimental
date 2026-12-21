@@ -1,4 +1,5 @@
 import {registerMarketplaceOrders} from './marketplace-orders.mjs'
+import {approveRecycle,needsRecycleApproval,readRecycleApproval} from '../.server/domain/auth.js'
 import {projectState} from './public-state.mjs'
 import {assertReceiptSnapshotContinuity} from '../.server/domain/receipt-print.js'
 import {migrateRelationalStore,readRelationalState,assertRelationalStore} from './relational-store.mjs'
@@ -85,7 +86,13 @@ export class Repository {
  audit(record){const previous=this.db.prepare('SELECT hash FROM audit WHERE company_id=? ORDER BY id DESC LIMIT 1').get(this.companyId)?.hash||'';const raw=JSON.stringify(record);this.db.prepare('INSERT INTO audit(company_id,record,previous_hash,hash) VALUES(?,?,?,?)').run(this.companyId,raw,previous,this.sign(raw,previous))}
  verifyAudit(){let previous='';for(const row of this.db.prepare('SELECT record,previous_hash,hash FROM audit WHERE company_id=? ORDER BY id').all(this.companyId)){if(row.previous_hash!==previous||!constantEqual(row.hash,this.sign(row.record,previous)))throw new Error('La cadena de auditoría no es válida. Se requiere revisar la base antes de operar.');previous=row.hash}}
  exclusive(callback){const operation=this.queue.then(callback);this.queue=operation.catch(()=>{});return operation}
- async mutate(token,{revision,requestId,command},restore=false) {if(!Number.isSafeInteger(revision)||!/^[-a-f0-9]{36}$/.test(requestId||''))throw new ApiError(400,'Versión o identificador de solicitud inválido.');const commandHash=digest((restore?'restore:':'command:')+JSON.stringify(command));return this.exclusive(async()=>{
+ async mutate(token,{revision,requestId,command,recycleApproval},restore=false,remoteAddress='') {if(!Number.isSafeInteger(revision)||!/^[-a-f0-9]{36}$/.test(requestId||''))throw new ApiError(400,'Versión o identificador de solicitud inválido.');
+  const requiresApproval=!restore&&needsRecycleApproval(command?.type)
+  const credentials=requiresApproval?readRecycleApproval(recycleApproval):null
+  if(requiresApproval&&!credentials)throw new ApiError(403,'Ingresá el usuario y la contraseña de un Administrador General activo.')
+  if(credentials)await this.limitLogin(credentials.username,'papelera:'+remoteAddress)
+const commandHash=digest((restore?'restore:':'command:')+JSON.stringify(command))
+ return this.exclusive(async()=>{
   this.db.exec('BEGIN IMMEDIATE')
   try{
    const {actor}=this.auth(token),prior=this.db.prepare('SELECT command_hash,revision FROM requests WHERE company_id=? AND user_id=? AND request_id=?').get(this.companyId,actor.userId,requestId)
@@ -97,9 +104,13 @@ export class Repository {
    }
    const current=this.read();if(current.revision!==revision)throw new ApiError(409,'Los datos cambiaron en otra sesión. Actualizá y repetí la operación.')
    if(current.state.settings.localRegistration&&!current.state.settings.onboarding&&(restore||command?.type==='sessions.revoke'))throw new ApiError(409,'Terminá la configuración inicial para registrar operaciones.')
+   if(requiresApproval&&!canAccess(actor,commandPath(command)))throw new ApiError(403,'Tu perfil no tiene permiso para esta operación.')
+   const approvedBy=credentials?await approveRecycle(current.state,credentials):null
+   if(requiresApproval&&!approvedBy)throw new ApiError(403,'Usuario o contraseña de Administrador General incorrectos.')
    let next=structuredClone(current.state),meta
    if(restore){if(actor.role!=='Administrador General')throw new ApiError(403,'La restauración requiere Administrador General.');validateState(command.state);try{assertReceiptSnapshotContinuity(current.state,command.state)}catch(e){throw new ApiError(409,e.message)}next=structuredClone(command.state);next.masters.users=current.state.masters.users;next.audit=[];meta={action:'Restaurar copia de seguridad',detail:'Se preservaron los usuarios del servidor y una copia de recuperación.'};this.db.prepare('INSERT INTO recovery(company_id,revision,state,created) VALUES(?,?,?,?)').run(this.companyId,revision,JSON.stringify(current.state),new Date().toISOString())}
    else {if(command.type==='sessions.revoke'){if(actor.role!=='Administrador General')throw new ApiError(403,'La gestión de sesiones requiere Administrador General.');if(typeof command.sessionId!=='string'||!/^[-a-f0-9]{36}$/.test(command.sessionId)||typeof command.reason!=='string'||!command.reason.trim()||command.reason.length>500)throw new ApiError(400,'Seleccioná una sesión e indicá un motivo de hasta 500 caracteres.');const target=this.db.prepare('SELECT * FROM sessions WHERE public_id=? AND company_id=? AND expires>?').get(command.sessionId,this.companyId,Date.now());if(!target)throw new ApiError(409,'La sesión ya no está activa. Actualizá la lista.');if(target.token===digest(token))throw new ApiError(400,'Usá Cerrar sesión para salir de tu sesión actual.');const user=next.masters.users.find(u=>u.id===target.user_id);this.db.prepare('DELETE FROM sessions WHERE token=? AND company_id=?').run(target.token,this.companyId);meta={action:'Cerrar sesión de otra terminal',detail:`${user?.name||'Usuario anterior'} · ${target.client_name}: ${command.reason.trim()}`}}else{if(['production.cost','production.reestimate','production.inflation','production.recovery','production.recovery-accounts'].includes(command.type)&&actor.role!=='Administrador General')throw new ApiError(403,'La imputación contable de producción requiere Administrador General.');if(command.type==='inventory.recovery'&&command.assessment?.closing&&actor.role!=='Administrador General')throw new ApiError(403,'El VNR actual posterior al ajuste anual requiere Administrador General.');if(!canAccess(actor,commandPath(command)))throw new ApiError(403,'Tu perfil no tiene permiso para esta operación.');meta=await executeCommand(next,actor,command,command.type==='vat.sales'?{salesAuthorizations:this.fiscal?.salesSources(next,command.preparation.period,command.preparation.environment)}:{})}}
+   if(approvedBy)meta.detail+=' · Autorizó: '+approvedBy
    validateState(next);this.assertFiscalState(next);for(const d of next.documents){delete d.fiscal;delete d.fiscalHistory}next.audit=[]
    const updated=revision+1;this.db.prepare('UPDATE companies SET revision=?,state=? WHERE id=? AND revision=?').run(updated,JSON.stringify(next),this.companyId,revision)
    this.audit({id:crypto.randomUUID(),at:new Date().toISOString(),user:actor.name,action:meta.action,detail:meta.detail,revision:updated,requestId,...(meta.documentId?{documentId:meta.documentId}:{})})

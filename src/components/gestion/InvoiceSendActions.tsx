@@ -4,14 +4,16 @@ import type { PdfFile } from '@/components/gestion/usePdfFile'
 import { contactDestinations, contactDraftLinks } from '@/domain/contact-drafts'
 import { downloadBlob } from '@/domain/files'
 import { invoiceDeliveryMessage } from '@/domain/statement-delivery'
-import type { InvoiceDeliveryVersion, StatementChannel } from '@/domain/statement-delivery'
+import type { InvoiceDeliveryVersion, StatementChannel, StatementDeliveryResult } from '@/domain/statement-delivery'
 import type { Document } from '@/domain/types'
 import { useStatementDelivery } from '@/hooks/useStatementDelivery'
 import { useStore } from '@/state/context'
 
 const channels=[{id:'email',label:'Email',Icon:Mail},{id:'whatsapp',label:'WhatsApp',Icon:MessageCircle}] as const
 
-export default function InvoiceSendActions({document,version,file,reference=document.number}:{document:Document;version:InvoiceDeliveryVersion;file?:PdfFile;reference?:string}) {
+export default function InvoiceSendActions({document,version,file,reference=document.number,automaticResults=[]}:{
+ document:Document;version:InvoiceDeliveryVersion;file?:PdfFile;reference?:string;automaticResults?:StatementDeliveryResult[]
+}) {
  const {data,sendStatement,notify}=useStore()
  const party=data.parties.find(item=>item.id===document.partyId&&item.side==='cliente'&&!item.archived)
  const destinations=contactDestinations(party??{})
@@ -24,8 +26,10 @@ export default function InvoiceSendActions({document,version,file,reference=docu
 
  const {subject,body}=invoiceDeliveryMessage(reference,data.settings.name,version,document.kind)
  const drafts=contactDraftLinks(party,subject,body)
+ const resultFor=(channel:StatementChannel)=>results[channel]??automaticResults.find(item=>item.channel===channel&&
+  (item.status==='accepted'||item.status==='uncertain'))?.status
  async function send(channel:StatementChannel){
-  if(inFlight.current||results[channel])return
+  if(inFlight.current||resultFor(channel))return
   inFlight.current=true
   setSending(channel)
   try {
@@ -41,11 +45,13 @@ export default function InvoiceSendActions({document,version,file,reference=docu
  }
 
  return <>
-  {available.map(({id,label,Icon})=>delivery[id]?<button key={id} type="button" className="button secondary" title={destinations[id]} disabled={Boolean(sending||results[id])} onClick={()=>void send(id)}>
-   <Icon size={16}/>{sending===id?'Enviando…':results[id]==='accepted'?`Enviado a ${label}`:results[id]==='uncertain'?`${label} · Sin confirmar`:`Enviar por ${label}`}
+  {available.map(({id,label,Icon})=>delivery[id]?<button key={id} type="button" className="button secondary" title={destinations[id]} disabled={Boolean(sending||resultFor(id))} onClick={()=>void send(id)}>
+   <Icon size={16}/>{sending===id?'Enviando…':resultFor(id)==='accepted'?`Enviado por ${label}`:resultFor(id)==='uncertain'?`${label} · Sin confirmar`:`Enviar por ${label}`}
   </button>:<a key={id} className="button secondary" href={drafts[id]} target={id==='whatsapp'?'_blank':undefined} rel={id==='whatsapp'?'noreferrer':undefined} onClick={()=>downloadBlob(file.name,file.blob)}>
    <Icon size={16}/>Abrir {label}
   </a>)}
   {available.some(({id})=>!delivery[id])&&<p className="muted">Al abrir un mensaje, adjuntá el PDF descargado.</p>}
+  {automaticResults.filter(item=>item.status==='failed'||item.status==='uncertain').map(item=>
+   <p key={item.channel} role="status">{channels.find(channel=>channel.id===item.channel)?.label}: {item.message}</p>)}
  </>
 }

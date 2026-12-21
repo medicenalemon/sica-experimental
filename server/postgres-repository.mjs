@@ -1,4 +1,5 @@
 import {registerMarketplaceOrders} from './marketplace-orders.mjs'
+import {approveRecycle,needsRecycleApproval,readRecycleApproval} from '../.server/domain/auth.js'
 import {Buffer} from 'node:buffer'
 import pg from 'pg'
 import {AsyncLocalStorage} from 'node:async_hooks'
@@ -200,9 +201,14 @@ export class PostgresRepository {
  }
  async verifyAudit(){let previous='';for(const row of (await this.query('SELECT record,previous_hash,hash FROM audit WHERE company_id=$1 ORDER BY id',[this.companyId])).rows){if(row.previous_hash!==previous||!equal(row.hash,this.sign(row.record,previous)))throw new Error('La cadena de auditoría no es válida. Se requiere revisar la base antes de operar.');previous=row.hash}}
  async assertFiscalState(next){try{assertFiscalRows(await this.fiscalRows(),next)}catch(error){throw new ApiError(409,error.message)}}
- async mutate(token,{revision,requestId,command},restore=false){
+ async mutate(token,{revision,requestId,command,recycleApproval},restore=false,remoteAddress=''){
   if(!Number.isSafeInteger(revision)||!/^[-a-f0-9]{36}$/.test(requestId||''))throw new ApiError(400,'Versión o identificador de solicitud inválido.')
-  const commandHash=digest((restore?'restore:':'command:')+JSON.stringify(command))
+
+  const requiresApproval=!restore&&needsRecycleApproval(command?.type)
+  const credentials=requiresApproval?readRecycleApproval(recycleApproval):null
+  if(requiresApproval&&!credentials)throw new ApiError(403,'Ingresá el usuario y la contraseña de un Administrador General activo.')
+  if(credentials)await this.limitLogin(credentials.username,'papelera:'+remoteAddress)
+const commandHash=digest((restore?'restore:':'command:')+JSON.stringify(command))
   const result=await this.transaction(async()=>{
    const {actor}=await this.auth(token),prior=(await this.query('SELECT command_hash,revision FROM requests WHERE company_id=$1 AND user_id=$2 AND request_id=$3',[this.companyId,actor.userId,requestId])).rows[0]
    if(prior){
@@ -212,6 +218,9 @@ export class PostgresRepository {
    }
    const current=await this.read();if(current.revision!==revision)throw new ApiError(409,'Los datos cambiaron en otra sesión. Actualizá y repetí la operación.')
    if(current.state.settings.localRegistration&&!current.state.settings.onboarding&&(restore||command?.type==='sessions.revoke'))throw new ApiError(409,'Terminá la configuración inicial para registrar operaciones.')
+   if(requiresApproval&&!canAccess(actor,commandPath(command)))throw new ApiError(403,'Tu perfil no tiene permiso para esta operación.')
+   const approvedBy=credentials?await approveRecycle(current.state,credentials):null
+   if(requiresApproval&&!approvedBy)throw new ApiError(403,'Usuario o contraseña de Administrador General incorrectos.')
    let next=structuredClone(current.state),meta
    if(restore){
     if(actor.role!=='Administrador General')throw new ApiError(403,'La restauración requiere Administrador General.')
@@ -231,6 +240,7 @@ export class PostgresRepository {
     if(!canAccess(actor,commandPath(command)))throw new ApiError(403,'Tu perfil no tiene permiso para esta operación.')
     meta=await executeCommand(next,actor,command,command.type==='vat.sales'?{salesAuthorizations:await this.fiscal?.salesSources(next,command.preparation.period,command.preparation.environment)}:{})
    }
+   if(approvedBy)meta.detail+=' · Autorizó: '+approvedBy
    validateState(next);await this.assertFiscalState(next);for(const d of next.documents){delete d.fiscal;delete d.fiscalHistory}next.audit=[]
    await this.query('UPDATE companies SET revision=$1,state=$2 WHERE id=$3 AND revision=$4',[revision+1,JSON.stringify(next),this.companyId,revision])
    await this.audit({id:crypto.randomUUID(),at:new Date().toISOString(),user:actor.name,action:meta.action,detail:meta.detail,revision:revision+1,requestId,...(meta.documentId?{documentId:meta.documentId}:{})})

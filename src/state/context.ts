@@ -2,8 +2,9 @@ import type {LocalCompanyRegistration} from '@/domain/local-company'
 import type {FiscalOptions,FiscalRequest,FiscalEnvironment,FiscalConnection} from '@/domain/fiscal'
 import { createContext, useContext } from 'react'
 import type { Command } from '@/domain/commands'
+import type { RecycleApproval } from '@/domain/auth'
 import type { State, Session } from '@/domain/types'
-import type {StatementDeliveryInput,StatementDeliveryResult,StatementDeliveryStatus} from '@/domain/statement-delivery'
+import type {InvoiceDeliveryVersion,StatementDeliveryInput,StatementDeliveryResult,StatementDeliveryStatus} from '@/domain/statement-delivery'
 import type {Marketplace,MarketplaceSync} from '@/domain/ecommerce'
 import type {RecycleEntryDetails} from '@/domain/recycle-bin'
 export interface CompanyChoice {id:string;label:string}
@@ -14,7 +15,7 @@ export interface StoreValue {
   companies:CompanyChoice[]; companyId:string; selectCompany:(id:string)=>boolean;
   data: State; currentData:()=>State; session: Session | null; branch: string; setBranch: (id: string)=>void;
   error: string; notice: string; notify: (message: string)=>void;
-  transact: (path: string, action: string, detail: string, command: Command, onDocumentSaved?:(id:string)=>void)=>Promise<boolean>;
+  transact: (path: string, action: string, detail: string, command: Command, onDocumentSaved?:(id:string,delivery?:StatementDeliveryResult[])=>void,recycleApproval?:RecycleApproval)=>Promise<boolean>;
   login: (username: string, password: string, remember: boolean,terminalName?:string)=>Promise<boolean>;
   activeSessions:()=>Promise<ActiveSession[]>;
   logout: ()=>Promise<boolean>;
@@ -26,6 +27,7 @@ export interface StoreValue {
   cloudBackup:(()=>Promise<void>)|null;
   statementDeliveryStatus:()=>Promise<StatementDeliveryStatus>;
   sendStatement:(input:StatementDeliveryInput)=>Promise<StatementDeliveryResult>;
+  saveLocalInvoice:((id:string,version:InvoiceDeliveryVersion)=>Promise<{filename:string}>)|null;
   marketplaceStatus:()=>Promise<Partial<Record<Marketplace,MarketplaceSync>>>;
   syncMarketplaces:()=>Promise<Partial<Record<Marketplace,MarketplaceSync>>>;
   readRecycleEntry:(id:string)=>Promise<RecycleEntryDetails>;
