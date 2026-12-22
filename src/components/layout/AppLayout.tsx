@@ -70,7 +70,6 @@ function AgendaBell() {
 
 export default function AppLayout() {
  const {pathname}=useLocation()
- const invoiceList=/^\/clientes\/ventas\/?$/i.test(pathname)
  useEffect(()=>{window.scrollTo({top:0,behavior:'instant'})},[pathname])
  const {data,session,branch,logout,notice,error,mode,busy,revision,companies,companyId,onboardingPending}=useStore(),navigate=useNavigate()
  useInvoiceAssets(!onboardingPending&&canAccess(session,'/clientes/ventas'))
@@ -118,11 +117,11 @@ export default function AppLayout() {
      <UserMenu/>
      <button className="icon-button" title="Cerrar sesión" aria-label="Cerrar sesión" onClick={async()=>{if(await logout())navigate('/login')}}><LogOut size={18}/></button>
     </div>
-    <ToolShortcuts inToolbar={invoiceList}/>
    </header>
    <div className="environment-banner"><span className="status-dot"/>{mode==='server'?`Base compartida · Versión ${revision} · ${busy?'Guardando operación…':'Datos en el servidor'}`:'Entorno local · Datos guardados en este navegador'} · Consultá el estado fiscal de cada comprobante</div>
    {error&&<div className="hint error-banner" role="alert">{error}</div>}
    <Outlet/>
+   <ToolShortcuts/>
    <AgendaRewardCelebration/>
    {notice&&<div className={`toast ${notice.startsWith('Error:')?'error':''}`} role="status" aria-live="polite">{notice}</div>}
   </main>
